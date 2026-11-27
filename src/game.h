@@ -10,7 +10,7 @@
 #define WIDTH 84
 #define HEIGHT 75
 #define MAX_WEAPONS 8 //max weapons per ship, this is a placeholder until I can figure out how to do dynamic memory allocation
-#define MAX_PROJECTILES 512       //Max projectiles allowed on screen, massive number so it wont be tirggered
+#define MAX_PROJECTILES 64       //Max projectiles allowed on screen, massive number so it wont be tirggered
 extern int tile_data[HEIGHT][WIDTH];
 
 void gameGsCreate(void);
@@ -42,16 +42,16 @@ typedef struct engine_obj{
 typedef struct {
     short mass;
     short damage;
-    short ttl;
+    ULONG ttl;
     UBYTE behaviour;
-    UBYTE sprite_id; //probably not needed, but just in case I want to have different sprites for the same projectile type
+    UBYTE sprite_id; //probably not needed, but just in case I want to have different sprites for the same projectile type bob?
 } projectile_def;
 
 typedef struct {
     Vector2D pos;           //Position
     fix16_t xvel, yvel;
 
-    short ttl;
+    ULONG fired_time; //time the projectile was fired, used for calculating TTL
 
     const projectile_def *def;
     UBYTE active;
@@ -98,7 +98,7 @@ typedef struct airship_obj{//struct for player parameters
     short weaponMass;       //mass of th weapon loadout
     short engines;          //amount of engines
     short health;           //health
-    fix16_t xvel;           //x velocity
+    fix16_t xvel;           //x velocity **these should be updated to Vector2D for simplicity.
     fix16_t yvel;           //y velocity
     fix16_t xvel_max;       //max x velocity
     fix16_t yvel_max;       //max y velocity  

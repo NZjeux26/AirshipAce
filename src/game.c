@@ -51,7 +51,7 @@ static tBitMap *s_pBmShipTest;
 static tBitMap *s_pBmShipTest_Mask;
 static tBitMap *s_pTiles;
 static tBitMap *s_pBmCannon_Proj;
-static tSprite *s_pBmCannon_Proj_Mask;
+static tBitMap *s_pBmCannon_Proj_Mask;
 
 //UI Display, Font, Text etc
 tFont *fallfontsmall; //global for font
@@ -68,6 +68,7 @@ tCameraManager *pCamera;
 //bobs
 tBob shipBob;
 tBob cannonProjBob;
+tBob s_sBobProjectiles[MAX_PROJECTILES]; //array holding all projectiles visual values, must be kept in sync with logical
 
 static tBitMap *pBmMouseCursorSrc;
 static tBitMap *pBmMouseCursorData;
@@ -75,10 +76,14 @@ static tSprite *pSMouseCursor;
 
 short mouseX = 0;
 short mouseY = 0;
+short projectile_count = 0;
 
 //game vars
 UWORD ypos = 0;
 UWORD xpos = 0;
+UWORD pXpos = 0; //screen pos for the projectiles
+UWORD pYpos = 0;
+
 BYTE increase_throttle_y = false;
 BYTE increase_throttle_x = false;
 short throttle_y = 0;
@@ -97,6 +102,7 @@ airship_obj airship;  //this is just a testing version, in a full version of the
 engine_obj engine;
 weapon_def cannon;
 projectile_def cannonProj_HE;
+projectile_inst projectiles[MAX_PROJECTILES]; // array holding all the projectiles logical values
 Atmosphere atmosphere;
 Constants constants;
 
@@ -216,7 +222,7 @@ void gameGsCreate(void) {
   cannon.mag_size = 40;
   cannon.fire_interval = 4;
   cannon.reload_time = 100; //in frames so 100 frames is 2sec
-  cannon.projectile = &cannonProj_HE;
+  cannon.projectile = &cannonProj_HE; //sets the projectile type.
     
   //airship weapons setup
   airship.weapons[0].def = &cannon;
@@ -259,11 +265,23 @@ void gameGsCreate(void) {
   s_pBmShipTest = bitmapCreateFromPath("data/testrect.bm",0);
   s_pBmShipTest_Mask = bitmapCreateFromPath("data/testrect_mask.bm",0);
 
+  //projectile bitmap and mask
+  s_pBmCannon_Proj = bitmapCreateFromPath("data/cannon_proj.bm",0);
+  s_pBmCannon_Proj_Mask = bitmapCreateFromPath("data/cannon_proj_mask.bm",0);
+
   bobManagerCreate(s_pMainBuffer->pScroll->pFront, s_pMainBuffer->pScroll->pBack, s_pMainBuffer->pScroll->uwBmAvailHeight); //32 is a random number choosen
+  
   bobInit(&shipBob, 
   airship.bw, airship.bh, 1,
   bobCalcFrameAddress(s_pBmShipTest,0),bobCalcFrameAddress(s_pBmShipTest_Mask,0),
   xpos,ypos); //I *think* this is correct
+
+  for(short i = 0; i < MAX_PROJECTILES; i++){
+    bobInit(&s_sBobProjectiles[i],
+    16, 16, 1,
+    bobCalcFrameAddress(s_pBmCannon_Proj,0),bobCalcFrameAddress(s_pBmCannon_Proj_Mask,0),
+    pXpos,pYpos); 
+  }
 
   bobReallocateBuffers();
 
@@ -330,6 +348,11 @@ void gameGsLoop(void) {
   
   updateMousepos(mouseX,mouseY);
   
+  //update the projectiles logically.
+  update_projectiles(projectiles,projectile_count,current_time);
+  //check if a projectile has moved offscreen and if so, deactivate.
+  //check_offscreen_projectile(projectiles,pCamera,s_pVpMain);
+
   //undraw the airship
   bobBegin(s_pMainBuffer->pScroll->pBack);
 
@@ -386,10 +409,10 @@ void gameGsLoop(void) {
   //convert to screen.
   ypos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(airship.pos.y))); //Take the gPosMaxY which is the total Y length of the tilemap and sibtract from the so the airship starts at the bottom
   xpos = fix16_to_int(m_to_px(airship.pos.x));
- 
+
   //update the position display on the score viewport
   updatePositionDisplay();
-
+  
   #if AIRSHIP_DEBUG
     logWrite("LOG AirshipPOS %d\n", ypos);
   #endif
@@ -413,7 +436,9 @@ void gameGsLoop(void) {
   }
   if(keyCheck(KEY_SPACE)){
     //fire weapon
+    fire_weapon(&airship,projectiles,&projectile_count,current_time,mouseX,mouseY);
   }
+  //Update the airship, update the projectiles, fire, draw
   
   throttle_x = CLAMP(throttle_x, -99, 99);
   throttle_y = CLAMP(throttle_y, -99, 99);
@@ -421,14 +446,25 @@ void gameGsLoop(void) {
   //update the bob positions with the ships xpos and ypos
   shipBob.sPos.uwX = xpos;
   shipBob.sPos.uwY = ypos;
+  
+
+  // //go through each projectile in the list, check if it's active, if so update its draw
+  for(short i = 0; i < projectile_count; i++){
+    if (projectiles[i].active == 0) return;
+    pXpos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(projectiles[0].pos.y)));
+    pYpos = fix16_to_int(m_to_px(projectiles[0].pos.y));
+
+    s_sBobProjectiles[i].sPos.uwX = pXpos;
+    s_sBobProjectiles[i].sPos.uwY = pYpos;
+    bobPush(&s_sBobProjectiles[i]);
+  }
 
   //camera 
   cameraFollowTarget(pCamera, s_pVpMain, xpos, ypos);
-
   bobPush(&shipBob);
   bobEnd();
 
-  //recal the atmosphere, force calculations
+  //re-cal the atmosphere, force calculations
   update_temp(&atmosphere,&constants, airship.pos);
   update_pressure(&atmosphere,&constants, airship.pos);
   update_density(&atmosphere, &constants);

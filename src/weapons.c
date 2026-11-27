@@ -43,12 +43,87 @@ UBYTE fire_weapon(airship_obj *airship, projectile_inst projectiles[],short *pro
     new_proj->angle = angle_to_mouse; //set the angle of the projectile based on the angle to the mouse cursor, In radians. Passed to recoil function.
     new_proj->xvel = fix16_mul(weapon->def->muzzle_vel, fix16_cos(angle_to_mouse)); //set the x velocity of the projectile based on the weapon's muzzle velocity and angle
     new_proj->yvel = fix16_mul(weapon->def->muzzle_vel, fix16_sin(angle_to_mouse)); //set the y velocity of the projectile based on the weapon's muzzle velocity and angle
-    new_proj->ttl = weapon->def->projectile->ttl; //set the time to live of the projectile based on the weapon's projectile definition
-    
+    new_proj->fired_time = current_time; //set the time the projectile was fired
+
     (*projectile_count)++; //increment the count of projectiles
+
+     logWrite("fire_weapon: slot=%hd team=%hd weapon=%hd mag=%hd\n",
+             (short)(*projectile_count - 1), (short)airship->team,
+             (short)airship->active_weapon, (short)weapon->current_mag_count);
+    logWrite("  origin=(%hd,%hd) target=(%hd,%hd) angle=%hd deg\n",
+             (short)fix16_to_int(new_proj->pos.x), (short)fix16_to_int(new_proj->pos.y),
+             mouseX, mouseY,
+             (short)fix16_to_int(fix16_rad2deg(angle_to_mouse)));
+    logWrite("  vel=(%hd,%hd) t=%lu live=%hd/%d\n",
+             (short)fix16_to_int(new_proj->xvel), (short)fix16_to_int(new_proj->yvel),
+             current_time, *projectile_count, MAX_PROJECTILES);
 
     weapon->current_mag_count--; //decrement the current magazine count of the weapon
     weapon->last_fire_time = current_time; //update the last fire time of the weapon
     return 1; //return success
 }
-    
+/*
+    go through the projectile list array and update all active projectiles
+*/
+void update_projectiles(projectile_inst projectiles[],short projectile_count, ULONG current_time){
+ 
+   for(short i = 0; i < projectile_count; i++){
+        if(projectiles[i].active < 1) return; //if not active, return
+        // Check TTL based on fired_time and current_time
+        if(current_time - projectiles[i].fired_time > projectiles[i].def->ttl) return;  //maybe to to inactive ? //how to decrease compare cost.
+        // Update position based on velocity and angle
+        projectiles[i].pos.x = fix16_mul(projectiles[i].xvel,fix16_cos(projectiles[i].angle));
+        projectiles[i].pos.y = fix16_mul(projectiles[i].yvel,fix16_sin(projectiles[i].angle)); 
+        //wait is the velocity being done anywhere?
+        logWrite("Projectile %i X %i Y %i Xvel %i\n",projectile_count,fix16_to_int(projectiles[i].pos.x), fix16_to_int(projectiles[i].pos.y),fix16_to_int(projectiles[i].xvel));
+   }
+}
+
+/*
+    reloads the weapon if it is not already reloading, and if the magazine is not full and there is ammo left.
+    Sets the reload timer based on the current time and the weapon's reload time.
+    If the total ammo is greater than the magazine size, it fills the magazine and subtracts from the total ammo.
+    If the total ammo is less than the magazine size, it fills the magazine with the remaining ammo and sets the total ammo to 0.
+*/
+void reload_weapon(weapon_inst *weapon, ULONG current_time){
+    if(weapon->reloading) return; //if already reloading, return
+    if(weapon->current_mag_count >= weapon->def->mag_size) return; //if magazine is full, return
+    if(weapon->total_ammo <= 0) return; //if no ammo left, return
+
+    weapon->reloading = 1; //set the weapon as reloading
+    weapon->reload_timer = current_time + weapon->def->reload_time; //set the reload timer based on the current time and the weapon's reload time   
+
+    //if the total_ammo > the mag_size, then we can just fill the magazine and subtract from total_ammo
+    if(weapon->total_ammo >= weapon->def->mag_size){
+        weapon->current_mag_count = weapon->def->mag_size; //fill the magazine
+        weapon->total_ammo -= weapon->def->mag_size; //subtract from total ammo
+    } else {
+        //if the total_ammo < the mag_size, then we can just fill the magazine with the remaining ammo and set total_ammo to 0
+        weapon->current_mag_count = weapon->total_ammo; //fill the magazine with remaining ammo
+        weapon->total_ammo = 0; //set total ammo to 0
+    }   
+}
+
+/*
+    resets all projectile instances in the array to their default state.
+*/
+void reset_projectiles(projectile_inst projectiles[]){
+    for(short i = 0; i < MAX_PROJECTILES; i++){
+        memset(&projectiles[i], 0, sizeof(projectiles[i])); //clear the memory of the projectile instance
+    }
+}
+
+/*
+    calculates if the projectile is offscreen based on the camera's position and the viewport's dimensions.
+    If the projectile is offscreen, it is deactivated.
+*/
+void check_offscreen_projectile(projectile_inst *projectile, tCameraManager *pCamera,tVPort *pVPort){
+    //calculate the projectile's position relative to the camera
+    WORD projScreenX = fix16_to_int(projectile->pos.x) - pCamera->uPos.uwX;
+    WORD projScreenY = fix16_to_int(projectile->pos.y) - pCamera->uPos.uwY;
+
+    //check if the projectile is offscreen based on the viewport's dimensions
+    if(projScreenX < 0 || projScreenX > pVPort->uwWidth || projScreenY < 0 || projScreenY > pVPort->uwHeight){
+        projectile->active = 0; //deactivate the projectile
+    }
+}
