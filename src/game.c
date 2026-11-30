@@ -218,7 +218,7 @@ void gameGsCreate(void) {
   //create the weapon (just one for now)
   cannon.mass = 8.0;
   cannon.type = 0;
-  cannon.muzzle_vel = F16(1.5);
+  cannon.muzzle_vel = F16(30.0);
   cannon.mag_size = 40;
   cannon.fire_interval = 4;
   cannon.reload_time = 100; //in frames so 100 frames is 2sec
@@ -320,6 +320,9 @@ void gameGsCreate(void) {
   frame_delay = 50 / 1000;
   testdt = fix16_div(fix16_from_int(50), fix16_from_int(1000));
 
+  // airship.pos.x = F16(60.0);
+  // airship.pos.y = F16(60.0);
+
   systemUnuse();
  
   //systemIsUsed();
@@ -390,28 +393,29 @@ void gameGsLoop(void) {
   //sticking with Eular intergration 
   
   //add that acceleration to the velocity
-  // airship.yvel = fix16_add(airship.yvel, fix16_mul(acceleration_y, testdt));//yvel now 22% off due to the yvel being off and thus the drag is higher than it should be.
-  // airship.xvel = fix16_add(airship.xvel, fix16_mul(acceleration_x,testdt));
+  airship.yvel = fix16_add(airship.yvel, fix16_mul(acceleration_y, testdt));//yvel now 22% off due to the yvel being off and thus the drag is higher than it should be.
+  airship.xvel = fix16_add(airship.xvel, fix16_mul(acceleration_x,testdt));
   
-  // //Cap the max velocity in both X and Y the Airship can travel, both as a physics thing and as a safety thing.
-  // fix16_t maxX = fix16_min(GAME_MAX_X_VEL, airship.xvel_max);
-  // fix16_t maxY = fix16_min(GAME_MAX_Y_VEL,airship.yvel_max);
-  // airship.yvel = fix16_clamp(airship.yvel, -maxY,maxY);
-  // airship.xvel = fix16_clamp(airship.xvel, -maxX, maxX);
+  //Cap the max velocity in both X and Y the Airship can travel, both as a physics thing and as a safety thing.
+  fix16_t maxX = fix16_min(GAME_MAX_X_VEL, airship.xvel_max);
+  fix16_t maxY = fix16_min(GAME_MAX_Y_VEL,airship.yvel_max);
+  airship.yvel = fix16_clamp(airship.yvel, -maxY,maxY);
+  airship.xvel = fix16_clamp(airship.xvel, -maxX, maxX);
   
-  // /*** Update the positions based on the velocity ***/
+  /*** Update the positions based on the velocity ***/
   
-  // //add checks to make sure the ship doesn't go off screen, if it does then stop adding to the position.
-  // airship.pos.y = fix16_add(airship.pos.y, fix16_mul(airship.yvel,testdt));
-  // airship.pos.x = fix16_add(airship.pos.x,fix16_mul(airship.xvel,testdt));
+  //add checks to make sure the ship doesn't go off screen, if it does then stop adding to the position.
+  airship.pos.y = fix16_add(airship.pos.y, fix16_mul(airship.yvel,testdt));
+  airship.pos.x = fix16_add(airship.pos.x,fix16_mul(airship.xvel,testdt));
 
-  // //clamp the position to make sure it doesn't go off screen
-  // airship.pos.y = fix16_clamp(airship.pos.y, fix16_from_int(0), g_maxPosY_m);
-  // airship.pos.x = fix16_clamp(airship.pos.x, fix16_from_int(0), g_maxPosX_m);
+  //clamp the position to make sure it doesn't go off screen
+  airship.pos.y = fix16_clamp(airship.pos.y, fix16_from_int(0), g_maxPosY_m);
+  airship.pos.x = fix16_clamp(airship.pos.x, fix16_from_int(0), g_maxPosX_m);
   
   // //convert to screen.
-  // ypos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(airship.pos.y))); //Take the gPosMaxY which is the total Y length of the tilemap and sibtract from the so the airship starts at the bottom
-  // xpos = fix16_to_int(m_to_px(airship.pos.x));
+
+  ypos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(airship.pos.y))); //Take the gPosMaxY which is the total Y length of the tilemap and sibtract from the so the airship starts at the bottom
+  xpos = fix16_to_int(m_to_px(airship.pos.x));
 
   // //update the position display on the score viewport
   // updatePositionDisplay();
@@ -438,8 +442,11 @@ void gameGsLoop(void) {
     updateThrottleDisplay();
   }
   if(keyCheck(KEY_SPACE)){
+    //convert the mouse pos to screen space and then fire the weapon at that position.
+    short aimX = mouseX + (short)pCamera->uPos.uwX;
+    short aimY = mouseY + (short)pCamera->uPos.uwY;
     //fire weapon
-    fire_weapon(&airship,projectiles,&projectile_count,current_time,mouseX,mouseY);
+    fire_weapon(&airship,projectiles,&projectile_count,current_time,aimX,aimY);
   }
   //Update the airship, update the projectiles, fire, draw
   
@@ -447,10 +454,9 @@ void gameGsLoop(void) {
   throttle_y = CLAMP(throttle_y, -99, 99);
   
   //update the bob positions with the ships xpos and ypos
-  // shipBob.sPos.uwX = xpos;
-  // shipBob.sPos.uwY = ypos;
-  shipBob.sPos.uwX = 120;
-  shipBob.sPos.uwY = 120;
+  shipBob.sPos.uwX = xpos;
+  shipBob.sPos.uwY = ypos;
+
 
   //go through each projectile in the list, check if it's active, if so update its draw
   for(short i = 0; i < projectile_count; i++){

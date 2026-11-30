@@ -46,22 +46,17 @@ UBYTE fire_weapon(airship_obj *airship, projectile_inst projectiles[],short *pro
     new_proj->owner = airship->team; //set the owner of the projectile to the airship's team
     new_proj->pos = airship->pos; //set the position of the projectile to the airship's position
     new_proj->angle = angle_to_mouse; //set the angle of the projectile based on the angle to the mouse cursor, In radians. Passed to recoil function.
-    new_proj->xvel = fix16_mul(weapon->def->muzzle_vel, fix16_cos(angle_to_mouse)); //set the x velocity of the projectile based on the weapon's muzzle velocity and angle
-    new_proj->yvel = fix16_mul(weapon->def->muzzle_vel, fix16_sin(angle_to_mouse)); //set the y velocity of the projectile based on the weapon's muzzle velocity and angle
+    //set the x y velocity of the projectile based on the weapon's ship velocity + muzzle velocity and angle
+    new_proj->xvel = fix16_mul(fix16_add(airship->xvel, weapon->def->muzzle_vel), fix16_cos(angle_to_mouse));
+    new_proj->yvel = fix16_mul(fix16_add(airship->yvel, weapon->def->muzzle_vel), fix16_sin(angle_to_mouse)); 
     new_proj->fired_time = current_time; //set the time the projectile was fired
 
     (*projectile_count)++; //increment the count of projectiles
 
-     logWrite("fire_weapon: slot=%hd team=%hd weapon=%hd mag=%hd\n",
-             (short)(*projectile_count - 1), (short)airship->team,
-             (short)airship->active_weapon, (short)weapon->current_mag_count);
-    logWrite("  origin=(%hd,%hd) target=(%hd,%hd) angle=%hd deg\n",
-             (short)fix16_to_int(new_proj->pos.x), (short)fix16_to_int(new_proj->pos.y),
-             mouseX, mouseY,
-             (short)fix16_to_int(fix16_rad2deg(angle_to_mouse)));
-    logWrite("  vel=(%hd,%hd) t=%lu live=%hd/%d\n",
-             (short)fix16_to_int(new_proj->xvel), (short)fix16_to_int(new_proj->yvel),
-             current_time, *projectile_count, MAX_PROJECTILES);
+    // logWrite("aim: dx=%ld dy=%ld ang=%ld | xv=%ld yv=%ld | pos=%ld,%ld\n",
+    //      (long)dx, (long)dy, (long)angle_to_mouse,
+    //      (long)new_proj->xvel, (long)new_proj->yvel,
+    //      (long)new_proj->pos.x, (long)new_proj->pos.y);
 
     weapon->current_mag_count--; //decrement the current magazine count of the weapon
     weapon->last_fire_time = current_time; //update the last fire time of the weapon
@@ -80,7 +75,7 @@ void update_projectiles(projectile_inst projectiles[],short projectile_count, UL
         projectiles[i].pos.x = fix16_add(projectiles[i].pos.x,fix16_mul(projectiles[i].xvel,dt));
         projectiles[i].pos.y = fix16_add(projectiles[i].pos.y,fix16_mul(projectiles[i].yvel,dt));
        
-        logWrite("Projectile %i X %i Y %i Xvel %i\n",projectile_count,fix16_to_int(projectiles[i].pos.x), fix16_to_int(projectiles[i].pos.y),fix16_to_int(projectiles[i].xvel));
+        //logWrite("Projectile %i X %i Y %i Xvel %i\n",projectile_count,fix16_to_int(projectiles[i].pos.x), fix16_to_int(projectiles[i].pos.y),fix16_to_int(projectiles[i].xvel));
    }
 }
 
