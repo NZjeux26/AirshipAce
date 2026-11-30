@@ -30,7 +30,12 @@ UBYTE fire_weapon(airship_obj *airship, projectile_inst projectiles[],short *pro
     if(timerGetDelta(weapon->last_fire_time, current_time) < weapon->def->fire_interval) return 0; //check if the weapon is ready to fire based on its fire interval
     
     //calculate the angle to the mouse cursor from the airship's position
-    fix16_t angle_to_mouse = fix16_atan2(fix16_from_int(mouseY) - airship->pos.y, fix16_from_int(mouseX) - airship->pos.x);
+    //convert from world space to screen space
+    fix16_t dx = fix16_sub(fix16_from_int(mouseX), m_to_px(airship->pos.x));
+    fix16_t dy = fix16_sub(fix16_sub(g_maxPosY, fix16_from_int(mouseY)),m_to_px(airship->pos.y));
+
+    //calculate the angle.
+    fix16_t angle_to_mouse = fix16_atan2(dy,dx);
 
     //create a new projectile instance
     projectile_inst *new_proj = &projectiles[*projectile_count]; //get the next available projectile instance in the array
@@ -65,16 +70,16 @@ UBYTE fire_weapon(airship_obj *airship, projectile_inst projectiles[],short *pro
 /*
     go through the projectile list array and update all active projectiles
 */
-void update_projectiles(projectile_inst projectiles[],short projectile_count, ULONG current_time){
+void update_projectiles(projectile_inst projectiles[],short projectile_count, ULONG current_time,fix16_t dt){
  
    for(short i = 0; i < projectile_count; i++){
-        if(projectiles[i].active < 1) return; //if not active, return
+        if(projectiles[i].active < 1) continue; //if not active, continue
         // Check TTL based on fired_time and current_time
-        if(current_time - projectiles[i].fired_time > projectiles[i].def->ttl) return;  //maybe to to inactive ? //how to decrease compare cost.
-        // Update position based on velocity and angle
-        projectiles[i].pos.x = fix16_mul(projectiles[i].xvel,fix16_cos(projectiles[i].angle));
-        projectiles[i].pos.y = fix16_mul(projectiles[i].yvel,fix16_sin(projectiles[i].angle)); 
-        //wait is the velocity being done anywhere?
+        if(current_time - projectiles[i].fired_time > projectiles[i].def->ttl) continue;  //maybe to to inactive ? //how to decrease compare cost.
+        // Update position
+        projectiles[i].pos.x = fix16_add(projectiles[i].pos.x,fix16_mul(projectiles[i].xvel,dt));
+        projectiles[i].pos.y = fix16_add(projectiles[i].pos.y,fix16_mul(projectiles[i].yvel,dt));
+       
         logWrite("Projectile %i X %i Y %i Xvel %i\n",projectile_count,fix16_to_int(projectiles[i].pos.x), fix16_to_int(projectiles[i].pos.y),fix16_to_int(projectiles[i].xvel));
    }
 }

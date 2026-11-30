@@ -12,6 +12,8 @@
 #define MAX_WEAPONS 8 //max weapons per ship, this is a placeholder until I can figure out how to do dynamic memory allocation
 #define MAX_PROJECTILES 64       //Max projectiles allowed on screen, massive number so it wont be tirggered
 extern int tile_data[HEIGHT][WIDTH];
+extern fix16_t g_maxPosY;
+extern fix16_t g_maxPosX;
 
 void gameGsCreate(void);
 void gameGsLoop(void);
