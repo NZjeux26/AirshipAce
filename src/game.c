@@ -353,11 +353,6 @@ void gameGsLoop(void) {
   
   //update the projectiles logically.
   update_projectiles(projectiles,projectile_count,current_time,testdt);
-  // for(short i = 0; i < projectile_count; i++){
-  //     //check if a projectile has moved offscreen and if so, deactivate.
-  //     check_offscreen_projectile(&projectiles[i],pCamera,s_pVpMain);
-  // }
-
 
   //undraw the airship
   bobBegin(s_pMainBuffer->pScroll->pBack);
@@ -457,13 +452,21 @@ void gameGsLoop(void) {
   shipBob.sPos.uwX = xpos;
   shipBob.sPos.uwY = ypos;
 
-
   //go through each projectile in the list, check if it's active, if so update its draw
   for(short i = 0; i < projectile_count; i++){
     if (projectiles[i].active == 0) continue; //skip inactive projectiles
     //convert from world space to screen space like with the airship.
     pYpos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(projectiles[i].pos.y)));
     pXpos = fix16_to_int(m_to_px(projectiles[i].pos.x));
+
+     /* skip anything outside the visible window, so it never reaches the bob system */
+    if (pXpos + 16 <= (WORD)pCamera->uPos.uwX ||
+        pXpos >= (WORD)pCamera->uPos.uwX + (WORD)s_pVpMain->uwWidth ||
+        pYpos + 16 <= (WORD)pCamera->uPos.uwY ||
+        pYpos >= (WORD)pCamera->uPos.uwY + (WORD)s_pVpMain->uwHeight) {
+        //logWrite("LOG Projectile %d offscreen, skipping bob update\n", i);
+        continue;
+    }
 
     s_sBobProjectiles[i].sPos.uwX = pXpos;
     s_sBobProjectiles[i].sPos.uwY = pYpos;
@@ -503,6 +506,7 @@ void gameGsLoop(void) {
 void gameGsDestroy(void) {
   logBlockBegin("gameGsDestroy");
   systemUse();
+  //need to add the bob destroy here.
   bitmapDestroy(s_pBmShipTest);
   bitmapDestroy(s_pTiles);
   bitmapDestroy(s_pBmShipTest_Mask);

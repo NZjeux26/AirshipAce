@@ -15,6 +15,12 @@ Vector2D cal_recoil(weapon_def *weapon, fix16_t angle){
     return (Vector2D){recoil_x, recoil_y};
 }
 
+static inline UBYTE projectile_out_of_world(const projectile_inst *p)
+{
+    return ((ULONG)p->pos.x > (ULONG)g_maxPosX_m ||
+            (ULONG)p->pos.y > (ULONG)g_maxPosY_m);
+}
+
 //this function is to simply insteract with the structs, the forces calculations will be done in the game loop
 //This function just gets the stats and passes them to a projectile instance, which then gets updated in another function.
 
@@ -70,11 +76,19 @@ void update_projectiles(projectile_inst projectiles[],short projectile_count, UL
    for(short i = 0; i < projectile_count; i++){
         if(projectiles[i].active < 1) continue; //if not active, continue
         // Check TTL based on fired_time and current_time
-        if(current_time - projectiles[i].fired_time > projectiles[i].def->ttl) continue;  //maybe to to inactive ? //how to decrease compare cost.
+        if(current_time - projectiles[i].fired_time > projectiles[i].def->ttl){
+            //logWrite("Projectile %i deactivated for TTL\n", i);
+            projectiles[i].active = 0; // Deactivate if dead ttl
+            continue;  //maybe to to inactive ? //how to decrease compare cost.
+        } 
         // Update position
         projectiles[i].pos.x = fix16_add(projectiles[i].pos.x,fix16_mul(projectiles[i].xvel,dt));
         projectiles[i].pos.y = fix16_add(projectiles[i].pos.y,fix16_mul(projectiles[i].yvel,dt));
-       
+        // Check if the projectile is out of world bounds and deactivate it if so
+        if(projectile_out_of_world(&projectiles[i])) {
+            //logWrite("Projectile %i deactivated for bounds\n", i);
+            projectiles[i].active = 0; // Deactivate if out of world bounds
+        }
         //logWrite("Projectile %i X %i Y %i Xvel %i\n",projectile_count,fix16_to_int(projectiles[i].pos.x), fix16_to_int(projectiles[i].pos.y),fix16_to_int(projectiles[i].xvel));
    }
 }
@@ -118,12 +132,17 @@ void reset_projectiles(projectile_inst projectiles[]){
     If the projectile is offscreen, it is deactivated.
 */
 void check_offscreen_projectile(projectile_inst *projectile, tCameraManager *pCamera,tVPort *pVPort){
-    //calculate the projectile's position relative to the camera
-    WORD projScreenX = fix16_to_int(projectile->pos.x) - pCamera->uPos.uwX;
-    WORD projScreenY = fix16_to_int(projectile->pos.y) - pCamera->uPos.uwY;
+      /* world -> buffer pixels, identical to the draw loop */
+    WORD bufX = fix16_to_int(m_to_px(projectile->pos.x));
+    WORD bufY = fix16_to_int(fix16_sub(g_maxPosY, m_to_px(projectile->pos.y)));
 
-    //check if the projectile is offscreen based on the viewport's dimensions
-    if(projScreenX < 0 || projScreenX > pVPort->uwWidth || projScreenY < 0 || projScreenY > pVPort->uwHeight){
-        projectile->active = 0; //deactivate the projectile
+    /* buffer -> visible screen */
+    WORD screenX = bufX - (WORD)pCamera->uPos.uwX;
+    WORD screenY = bufY - (WORD)pCamera->uPos.uwY;
+
+    /* margin so a bullet is only removed once it's fully off the edge */
+    if (screenX < -16 || screenX > (WORD)pVPort->uwWidth ||
+        screenY < -16 || screenY > (WORD)pVPort->uwHeight) {
+        projectile->active = 0;
     }
 }

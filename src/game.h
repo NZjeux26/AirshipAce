@@ -14,6 +14,8 @@
 extern int tile_data[HEIGHT][WIDTH];
 extern fix16_t g_maxPosY;
 extern fix16_t g_maxPosX;
+extern fix16_t g_maxPosY_m;
+extern fix16_t g_maxPosX_m;
 
 void gameGsCreate(void);
 void gameGsLoop(void);
