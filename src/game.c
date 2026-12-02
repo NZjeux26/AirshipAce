@@ -521,6 +521,7 @@ void gameGsDestroy(void) {
   systemUse();
   //need to add the bob destroy here.
   reset_projectiles(projectiles);
+  bobManagerDestroy();
   bitmapDestroy(s_pBmShipTest);
   bitmapDestroy(s_pTiles);
   bitmapDestroy(s_pBmShipTest_Mask);
