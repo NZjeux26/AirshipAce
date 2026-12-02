@@ -68,7 +68,7 @@ typedef struct{
     UBYTE type;         //type of weapon, allows restriction of hardpoints to weapon types.
     short mag_size;     //Maximum amount of ammo this unit can store
     fix16_t muzzle_vel;   //how fast the object being shot out is, for both the bullet sprite and physics engine
-    short reload_time;  //How long the gun takes to reloadn(in frames)
+    ULONG reload_time;  //How long the gun takes to reloadn(in frames)
     short fire_interval; //How many shots per frame it fires 
     const projectile_def *projectile; //pointer to projectile def.
 } weapon_def;

@@ -86,7 +86,7 @@ void update_projectiles(projectile_inst projectiles[],short projectile_count, UL
         projectiles[i].pos.y = fix16_add(projectiles[i].pos.y,fix16_mul(projectiles[i].yvel,dt));
         // Check if the projectile is out of world bounds and deactivate it if so
         if(projectile_out_of_world(&projectiles[i])) {
-            //logWrite("Projectile %i deactivated for bounds\n", i);
+           // logWrite("Projectile %i deactivated for bounds\n", i);
             projectiles[i].active = 0; // Deactivate if out of world bounds
         }
         //logWrite("Projectile %i X %i Y %i Xvel %i\n",projectile_count,fix16_to_int(projectiles[i].pos.x), fix16_to_int(projectiles[i].pos.y),fix16_to_int(projectiles[i].xvel));
@@ -100,22 +100,32 @@ void update_projectiles(projectile_inst projectiles[],short projectile_count, UL
     If the total ammo is less than the magazine size, it fills the magazine with the remaining ammo and sets the total ammo to 0.
 */
 void reload_weapon(weapon_inst *weapon, ULONG current_time){
-    if(weapon->reloading) return; //if already reloading, return
+   
     if(weapon->current_mag_count >= weapon->def->mag_size) return; //if magazine is full, return
     if(weapon->total_ammo <= 0) return; //if no ammo left, return
 
-    weapon->reloading = 1; //set the weapon as reloading
-    weapon->reload_timer = current_time + weapon->def->reload_time; //set the reload timer based on the current time and the weapon's reload time   
-
-    //if the total_ammo > the mag_size, then we can just fill the magazine and subtract from total_ammo
-    if(weapon->total_ammo >= weapon->def->mag_size){
-        weapon->current_mag_count = weapon->def->mag_size; //fill the magazine
-        weapon->total_ammo -= weapon->def->mag_size; //subtract from total ammo
+    if(!weapon->reloading){
+        logWrite("LOG Weapon reloading\n");
+        weapon->reloading = 1; //set the weapon as reloading
+        weapon->reload_timer = current_time; 
+    }
+    //check if the reload timer has finished, if not return
+    if(timerGetDelta(weapon->reload_timer, current_time) < weapon->def->reload_time){
+        //logWrite("LOG Weapon Reloading, time left: %d\n", weapon->def->reload_time - timerGetDelta(weapon->reload_timer, current_time));
+        return; //if the reload timer is less than the reload time, return
     } else {
-        //if the total_ammo < the mag_size, then we can just fill the magazine with the remaining ammo and set total_ammo to 0
-        weapon->current_mag_count = weapon->total_ammo; //fill the magazine with remaining ammo
-        weapon->total_ammo = 0; //set total ammo to 0
-    }   
+        //if the total_ammo > the mag_size, then we can just fill the magazine and subtract from total_ammo
+        if(weapon->total_ammo >= weapon->def->mag_size){
+            short remainder = weapon->def->mag_size - weapon->current_mag_count;
+            weapon->current_mag_count = weapon->def->mag_size; //fill the magazine
+            weapon->total_ammo -= remainder; //subtract from total ammo
+        } else {
+            //if the total_ammo < the mag_size, then we can just fill the magazine with the remaining ammo and set total_ammo to 0
+            weapon->current_mag_count = weapon->total_ammo; //fill the magazine with remaining ammo
+            weapon->total_ammo = 0; //set total ammo to 0
+        }   
+        weapon->reloading = 0; //signal the weapon is no longer reloading.
+    }
 }
 
 /*

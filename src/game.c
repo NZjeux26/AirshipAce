@@ -350,9 +350,6 @@ void gameGsLoop(void) {
   mouseY = mouseGetY(MOUSE_PORT_1);
   
   updateMousepos(mouseX,mouseY);
-  
-  //update the projectiles logically.
-  update_projectiles(projectiles,projectile_count,current_time,testdt);
 
   //undraw the airship
   bobBegin(s_pMainBuffer->pScroll->pBack);
@@ -443,7 +440,9 @@ void gameGsLoop(void) {
     //fire weapon
     fire_weapon(&airship,projectiles,&projectile_count,current_time,aimX,aimY);
   }
-  //Update the airship, update the projectiles, fire, draw
+  if(keyCheck(KEY_R)){
+    reload_weapon(&airship.weapons[airship.active_weapon],current_time);
+  }
   
   throttle_x = CLAMP(throttle_x, -99, 99);
   throttle_y = CLAMP(throttle_y, -99, 99);
@@ -452,7 +451,10 @@ void gameGsLoop(void) {
   shipBob.sPos.uwX = xpos;
   shipBob.sPos.uwY = ypos;
 
-  //go through each projectile in the list, check if it's active, if so update its draw
+  //update the projectiles logically.
+  update_projectiles(projectiles,projectile_count,current_time,testdt);
+
+  //update the projectiles graphically
   for(short i = 0; i < projectile_count; i++){
     if (projectiles[i].active == 0) continue; //skip inactive projectiles
     //convert from world space to screen space like with the airship.
@@ -473,6 +475,17 @@ void gameGsLoop(void) {
     bobPush(&s_sBobProjectiles[i]);
   }
 
+  /*
+    if we have reached the end of projectile array and the first projectile is inactive, loop back to 0. 
+    If MAX_PROJECTILES is large enough, any projectiles still active at the end of the array will be finished processing
+    before projectile_count could possbily come back.
+    if projectiles start going missing or are double counting or being weird this is probably why.
+  */
+  if(projectile_count == MAX_PROJECTILES && projectiles[0].active == 0) projectile_count = 0;
+  //check if the active weapon is reloading, if it is then call the reload function to update the reload timer and check if it's finished.
+  if(airship.weapons[airship.active_weapon].reloading == 1){
+    reload_weapon(&airship.weapons[airship.active_weapon],current_time);
+  }
   //camera 
   cameraFollowTarget(pCamera, s_pVpMain, xpos, ypos);
   bobPush(&shipBob);
@@ -507,6 +520,7 @@ void gameGsDestroy(void) {
   logBlockBegin("gameGsDestroy");
   systemUse();
   //need to add the bob destroy here.
+  reset_projectiles(projectiles);
   bitmapDestroy(s_pBmShipTest);
   bitmapDestroy(s_pTiles);
   bitmapDestroy(s_pBmShipTest_Mask);
