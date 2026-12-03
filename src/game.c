@@ -233,7 +233,7 @@ void gameGsCreate(void) {
   airship.weapons[0].reload_timer = 0;
   airship.weapons[0].reloading = 0;
 
-  cannonProj_HE.mass = 2;
+  cannonProj_HE.mass = 200;
   cannonProj_HE.damage = 15;
   cannonProj_HE.ttl = 100; //frames at 50fps
   cannonProj_HE.behaviour = 2;
@@ -368,10 +368,15 @@ void gameGsLoop(void) {
   fix16_t enginethrust_y = fix16_mul(totalthurst, fix16_div(fix16_from_int(throttle_y), fix16_from_int(100)));
   fix16_t enginethrust_x = fix16_mul(totalthurst, fix16_div(fix16_from_int(throttle_x), fix16_from_int(100)));
 
+  //weapons forces
+  //if(projectiles[projectile_count].active > 0){
+ 
+  //}
+  
   //calculate the netforce acting on the ship and the acceleration from that
   fix16_t net_force_y = fix16_add(fix16_sub(fix16_sub(bforce,force_gravity),y_drag),enginethrust_y);//some of these fix16 sub/add might need replaced 
   fix16_t net_force_x = fix16_sub(enginethrust_x,x_drag);
-
+  
   //calculate the acceleration on the ship taking into account all the forces acting on it.
   fix16_t acceleration_y = fix16_div(net_force_y, fix16_from_int(airship.dryMass));
   fix16_t acceleration_x = fix16_div(net_force_x, fix16_from_int(airship.dryMass)); //mass will need to change to total once everything is added correctly
@@ -437,8 +442,16 @@ void gameGsLoop(void) {
     //convert the mouse pos to screen space and then fire the weapon at that position.
     short aimX = mouseX + (short)pCamera->uPos.uwX;
     short aimY = mouseY + (short)pCamera->uPos.uwY;
+    
     //fire weapon
     fire_weapon(&airship,projectiles,&projectile_count,current_time,aimX,aimY);
+    
+    //since projectile count is increased after weapon firing we need to select the previous array member.
+    //since the increase always happens after a round is fired, no chance for a underflow
+    Vector2D j = cal_recoil(&projectiles[projectile_count - 1]);
+
+    airship.xvel = fix16_add(airship.xvel, fix16_mul(j.x, airship.dryMass));
+    airship.yvel = fix16_add(airship.yvel, fix16_mul(j.y, airship.dryMass));
   }
   if(keyCheck(KEY_R)){
     reload_weapon(&airship.weapons[airship.active_weapon],current_time);

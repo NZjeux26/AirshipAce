@@ -5,14 +5,15 @@
 
 /*
     Calculates the 2D recoil impulse vector 
-    in the opposite direction of fire using the weapon's muzzle velocity, projectile mass, and firing angle.
+    in the opposite direction of fire using the current projectiles mass and velocity
+    Since the projectile already has it's angles computed then the angles are not needed here like in the python.
 */
-Vector2D cal_recoil(weapon_def *weapon, fix16_t angle){
-    fix16_t impluse = fix16_mul(weapon->muzzle_vel, F16(weapon->projectile->mass));
-    
-    fix16_t recoil_x = -fix16_mul(impluse, fix16_cos(angle));
-    fix16_t recoil_y = -fix16_mul(impluse, fix16_sin(angle));
-    return (Vector2D){recoil_x, recoil_y};
+
+Vector2D cal_recoil(projectile_inst *projectile){
+    Vector2D i;
+    i.x = -fix16_mul(projectile->def->mass,projectile->xvel);
+    i.y = -fix16_mul(projectile->def->mass,projectile->yvel);
+    return i;
 }
 
 static inline UBYTE projectile_out_of_world(const projectile_inst *p)
@@ -20,9 +21,6 @@ static inline UBYTE projectile_out_of_world(const projectile_inst *p)
     return ((ULONG)p->pos.x > (ULONG)g_maxPosX_m ||
             (ULONG)p->pos.y > (ULONG)g_maxPosY_m);
 }
-
-//this function is to simply insteract with the structs, the forces calculations will be done in the game loop
-//This function just gets the stats and passes them to a projectile instance, which then gets updated in another function.
 
 //array of instances of projectiles, new projectile instances will be added, then in the update projectiles function loop through the array.
 UBYTE fire_weapon(airship_obj *airship, projectile_inst projectiles[],short *projectile_count, ULONG current_time, short mouseX, short mouseY){
@@ -134,25 +132,5 @@ void reload_weapon(weapon_inst *weapon, ULONG current_time){
 void reset_projectiles(projectile_inst projectiles[]){
     for(short i = 0; i < MAX_PROJECTILES; i++){
         memset(&projectiles[i], 0, sizeof(projectiles[i])); //clear the memory of the projectile instance
-    }
-}
-
-/*
-    calculates if the projectile is offscreen based on the camera's position and the viewport's dimensions.
-    If the projectile is offscreen, it is deactivated.
-*/
-void check_offscreen_projectile(projectile_inst *projectile, tCameraManager *pCamera,tVPort *pVPort){
-      /* world -> buffer pixels, identical to the draw loop */
-    WORD bufX = fix16_to_int(m_to_px(projectile->pos.x));
-    WORD bufY = fix16_to_int(fix16_sub(g_maxPosY, m_to_px(projectile->pos.y)));
-
-    /* buffer -> visible screen */
-    WORD screenX = bufX - (WORD)pCamera->uPos.uwX;
-    WORD screenY = bufY - (WORD)pCamera->uPos.uwY;
-
-    /* margin so a bullet is only removed once it's fully off the edge */
-    if (screenX < -16 || screenX > (WORD)pVPort->uwWidth ||
-        screenY < -16 || screenY > (WORD)pVPort->uwHeight) {
-        projectile->active = 0;
     }
 }
