@@ -11,4 +11,5 @@ void reload_weapon(weapon_inst *weapon, ULONG current_time);
 void reset_projectiles(projectile_inst projectiles[]);
 void check_offscreen_projectile(projectile_inst *projectile, tCameraManager *pCamera,tVPort *pVPort);
 void draw_projectiles(projectile_inst projectiles[],short projectile_count, tCameraManager *pCamera,tVPort *pVPort);
+UBYTE angle_to_frame(fix16_t angle_rad);
 #endif

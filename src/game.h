@@ -11,6 +11,9 @@
 #define HEIGHT 75
 #define MAX_WEAPONS 8 //max weapons per ship, this is a placeholder until I can figure out how to do dynamic memory allocation
 #define MAX_PROJECTILES 64       //Max projectiles allowed on screen, massive number so it wont be tirggered
+#define NUM_DIRS      8
+#define STEPS_PER_RAD F16(4.0 / 3.14159265)
+
 extern int tile_data[HEIGHT][WIDTH];
 extern fix16_t g_maxPosY;
 extern fix16_t g_maxPosX;

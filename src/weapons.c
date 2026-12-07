@@ -68,6 +68,7 @@ UBYTE fire_weapon(airship_obj *airship, projectile_inst projectiles[],short *pro
 }
 /*
     go through the projectile list array and update all active projectiles
+    doesn't account for drag on the projectiles but it's so little as to not matter
 */
 void update_projectiles(projectile_inst projectiles[],short projectile_count, ULONG current_time,fix16_t dt){
  
@@ -133,4 +134,13 @@ void reset_projectiles(projectile_inst projectiles[]){
     for(short i = 0; i < MAX_PROJECTILES; i++){
         memset(&projectiles[i], 0, sizeof(projectiles[i])); //clear the memory of the projectile instance
     }
+}
+
+/* radians (atan2 convention: anticlockwise from right) -> frame on a
+   sheet that starts facing up and runs clockwise: 000, 045, 090, ... */
+UBYTE angle_to_frame(fix16_t angle_rad)
+{
+    fix16_t s = fix16_add(fix16_mul(angle_rad, STEPS_PER_RAD), F16(0.5));
+    WORD step = (WORD)(s >> 16);               /* nearest 45-degree step */
+    return (UBYTE)((2 - step) & (NUM_DIRS - 1));
 }

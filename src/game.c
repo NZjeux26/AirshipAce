@@ -35,6 +35,8 @@
 #define GAME_MAX_Y_VEL F16(20)
 #define TILE_SIZE_PX (1 << 4)     // matches TAG_TILEBUFFER_TILE_SHIFT
 #define PX_PER_M 10               //Sets the scale of how many pixels per m
+#define PROJ_W 16
+#define PROJ_H 8
 
 
 //Viewports and Tile manager
@@ -73,6 +75,9 @@ tBob s_sBobProjectiles[MAX_PROJECTILES]; //array holding all projectiles visual 
 static tBitMap *pBmMouseCursorSrc;
 static tBitMap *pBmMouseCursorData;
 static tSprite *pSMouseCursor;
+
+static UBYTE *s_pProjFrameAddr[NUM_DIRS];
+static UBYTE *s_pProjMaskAddr[NUM_DIRS];
 
 short mouseX = 0;
 short mouseY = 0;
@@ -220,7 +225,7 @@ void gameGsCreate(void) {
   cannon.type = 0;
   cannon.muzzle_vel = F16(30.0);
   cannon.mag_size = 40;
-  cannon.fire_interval = 4;
+  cannon.fire_interval = 20;
   cannon.reload_time = 100; //in frames so 100 frames is 2sec
   cannon.projectile = &cannonProj_HE; //sets the projectile type.
     
@@ -266,8 +271,13 @@ void gameGsCreate(void) {
   s_pBmShipTest_Mask = bitmapCreateFromPath("data/testrect_mask.bm",0);
 
   //projectile bitmap and mask
-  s_pBmCannon_Proj = bitmapCreateFromPath("data/cannon_proj.bm",0);
-  s_pBmCannon_Proj_Mask = bitmapCreateFromPath("data/cannon_proj_mask.bm",0);
+  s_pBmCannon_Proj = bitmapCreateFromPath("data/proj_sheet.bm",0);
+  s_pBmCannon_Proj_Mask = bitmapCreateFromPath("data/proj_sheet_mask.bm",0);
+
+  for (UBYTE i = 0; i < NUM_DIRS; ++i) {
+    s_pProjFrameAddr[i] = bobCalcFrameAddress(s_pBmCannon_Proj,      i * PROJ_H);
+    s_pProjMaskAddr[i]  = bobCalcFrameAddress(s_pBmCannon_Proj_Mask, i * PROJ_H);
+}
 
   bobManagerCreate(s_pMainBuffer->pScroll->pFront, s_pMainBuffer->pScroll->pBack, s_pMainBuffer->pScroll->uwBmAvailHeight); //32 is a random number choosen
   
@@ -278,8 +288,8 @@ void gameGsCreate(void) {
 
   for(short i = 0; i < MAX_PROJECTILES; i++){
     bobInit(&s_sBobProjectiles[i],
-    16, 16, 1,
-    bobCalcFrameAddress(s_pBmCannon_Proj,0),bobCalcFrameAddress(s_pBmCannon_Proj_Mask,0),
+    PROJ_W, PROJ_H, 1,
+    s_pProjFrameAddr[0], s_pProjMaskAddr[0],
     pXpos,pYpos); 
   }
 
@@ -319,9 +329,6 @@ void gameGsCreate(void) {
   
   frame_delay = 50 / 1000;
   testdt = fix16_div(fix16_from_int(50), fix16_from_int(1000));
-
-  // airship.pos.x = F16(60.0);
-  // airship.pos.y = F16(60.0);
 
   systemUnuse();
  
@@ -448,10 +455,15 @@ void gameGsLoop(void) {
     
     //since projectile count is increased after weapon firing we need to select the previous array member.
     //since the increase always happens after a round is fired, no chance for a underflow
-    Vector2D j = cal_recoil(&projectiles[projectile_count - 1]);
 
-    airship.xvel = fix16_add(airship.xvel, fix16_mul(j.x, airship.dryMass));
-    airship.yvel = fix16_add(airship.yvel, fix16_mul(j.y, airship.dryMass));
+    //hmmmm this will still give a recoil if the space button is held down and the projectile is flying accross the screen.
+    if(projectiles[projectile_count - 1].active > 0){
+      Vector2D j = cal_recoil(&projectiles[projectile_count - 1]);
+
+      airship.xvel = fix16_add(airship.xvel, fix16_mul(j.x, airship.dryMass));
+      airship.yvel = fix16_add(airship.yvel, fix16_mul(j.y, airship.dryMass));
+    }
+ 
   }
   if(keyCheck(KEY_R)){
     reload_weapon(&airship.weapons[airship.active_weapon],current_time);
@@ -482,6 +494,10 @@ void gameGsLoop(void) {
         //logWrite("LOG Projectile %d offscreen, skipping bob update\n", i);
         continue;
     }
+
+    //get the angle of the projectile and convert it to a frame index for the bob system, then set the bob frame and position.
+    UBYTE f = angle_to_frame(projectiles[i].angle);
+    bobSetFrame(&s_sBobProjectiles[i], s_pProjFrameAddr[f], s_pProjMaskAddr[f]);
 
     s_sBobProjectiles[i].sPos.uwX = pXpos;
     s_sBobProjectiles[i].sPos.uwY = pYpos;
