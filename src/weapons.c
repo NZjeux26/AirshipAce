@@ -45,7 +45,7 @@ UBYTE fire_weapon(airship_obj *airship, projectile_inst projectiles[],short *pro
     projectile_inst *new_proj = &projectiles[*projectile_count]; //get the next available projectile instance in the array
     memset(new_proj, 0, sizeof(*new_proj)); //clear the memory of the new projectile instance
 
-    new_proj->def = weapon->def->projectile; //set the projectile definition to the weapon's projectile definition
+    new_proj->def = weapon->projectile; //set the projectile definition to the weapon's projectile definition
     new_proj->active = 1; //set the projectile as active
     new_proj->owner = airship->team; //set the owner of the projectile to the airship's team
     new_proj->pos = airship->pos; //set the position of the projectile to the airship's position

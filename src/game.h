@@ -11,7 +11,9 @@
 #define HEIGHT 75
 #define MAX_WEAPONS 8 //max weapons per ship, this is a placeholder until I can figure out how to do dynamic memory allocation
 #define MAX_PROJECTILES 64       //Max projectiles allowed on screen, massive number so it wont be tirggered
-#define NUM_DIRS      8
+#define NUM_DIRS 8
+#define NUM_AMMO_TYPES 2 //This sets how many projectile types there are. All proj artwork is in one long sheet, this says how many there are. Each type is 64px high
+#define PROJ_FRAMES (NUM_AMMO_TYPES * NUM_DIRS) //this gives how many indervidual frames of projs. Each 64px block has eight directions
 #define STEPS_PER_RAD F16(4.0 / 3.14159265)
 
 extern int tile_data[HEIGHT][WIDTH];
@@ -32,6 +34,7 @@ void updateVelocityDisplay();
 void updatePositionDisplay();
 void clampAxis(fix16_t *pPos, fix16_t *pVel, fix16_t max);
 void updateMousepos(short mouseX, short mouseY);
+void createProjectiles(void);
 fix16_t m_to_px(fix16_t m);
 fix16_t px_to_m(fix16_t px);
 
@@ -51,7 +54,7 @@ typedef struct {
     short damage;
     ULONG ttl;
     UBYTE behaviour;
-    UBYTE sprite_id; //probably not needed, but just in case I want to have different sprites for the same projectile type bob?
+    UBYTE bob_index; //The index to start bob drawing from. each proj has eight tiles of 16x8. 
 } projectile_def;
 
 typedef struct {
@@ -73,11 +76,11 @@ typedef struct{
     fix16_t muzzle_vel;   //how fast the object being shot out is, for both the bullet sprite and physics engine
     ULONG reload_time;  //How long the gun takes to reloadn(in frames)
     short fire_interval; //How many shots per frame it fires 
-    const projectile_def *projectile; //pointer to projectile def.
 } weapon_def;
 
 typedef struct{
     const weapon_def *def; //pointer to weapon def.
+    const projectile_def *projectile; //pointer to projectile def. Moved here so proj can be changed per live weapon.
     short health;       //health of the weapon, placeholder
     short current_mag_count;
     short total_ammo;

@@ -54,6 +54,8 @@ static tBitMap *s_pBmShipTest_Mask;
 static tBitMap *s_pTiles;
 static tBitMap *s_pBmCannon_Proj;
 static tBitMap *s_pBmCannon_Proj_Mask;
+static tBitMap *s_pBmCannon_ProjAP;
+static tBitMap *s_pBmCannon_ProjAP_Mask;
 
 //UI Display, Font, Text etc
 tFont *fallfontsmall; //global for font
@@ -76,8 +78,8 @@ static tBitMap *pBmMouseCursorSrc;
 static tBitMap *pBmMouseCursorData;
 static tSprite *pSMouseCursor;
 
-static UBYTE *s_pProjFrameAddr[NUM_DIRS];
-static UBYTE *s_pProjMaskAddr[NUM_DIRS];
+static UBYTE *s_pProjFrameAddr[PROJ_FRAMES];
+static UBYTE *s_pProjMaskAddr[PROJ_FRAMES];
 
 short mouseX = 0;
 short mouseY = 0;
@@ -107,6 +109,7 @@ airship_obj airship;  //this is just a testing version, in a full version of the
 engine_obj engine;
 weapon_def cannon;
 projectile_def cannonProj_HE;
+projectile_def cannonProj_AP;
 projectile_inst projectiles[MAX_PROJECTILES]; // array holding all the projectiles logical values
 Atmosphere atmosphere;
 Constants constants;
@@ -199,7 +202,7 @@ void gameGsCreate(void) {
   airship.length = F16(23.25);
   airship.diameter = F16(3.05);
   airship.volume = calculate_volume(airship.length,airship.diameter);
-  airship.dryMass = 202;
+  airship.dryMass = 205;
   airship.engines = 4;
   airship.cd = F16(0.029);
   airship.frontal_area = calculate_frontal_area(airship.diameter);
@@ -223,11 +226,11 @@ void gameGsCreate(void) {
   //create the weapon (just one for now)
   cannon.mass = 8.0;
   cannon.type = 0;
-  cannon.muzzle_vel = F16(30.0);
+  cannon.muzzle_vel = F16(0.5);
   cannon.mag_size = 40;
-  cannon.fire_interval = 20;
+  cannon.fire_interval = 5;
   cannon.reload_time = 100; //in frames so 100 frames is 2sec
-  cannon.projectile = &cannonProj_HE; //sets the projectile type.
+  //cannon.projectile = &cannonProj_HE; //sets the projectile type.
     
   //airship weapons setup
   airship.weapons[0].def = &cannon;
@@ -237,11 +240,20 @@ void gameGsCreate(void) {
   airship.weapons[0].current_mag_count = cannon.mag_size;
   airship.weapons[0].reload_timer = 0;
   airship.weapons[0].reloading = 0;
+  airship.weapons[0].projectile = &cannonProj_HE;
 
+  //projectiles defs
   cannonProj_HE.mass = 200;
   cannonProj_HE.damage = 15;
   cannonProj_HE.ttl = 100; //frames at 50fps
+  cannonProj_HE.bob_index = 0;
   cannonProj_HE.behaviour = 2;
+
+  cannonProj_AP.mass = 200;
+  cannonProj_AP.damage = 20;
+  cannonProj_AP.ttl = 100;
+  cannonProj_AP.bob_index = 1;
+  cannonProj_AP.behaviour = 1;
 
   //constant — this reuses ACE's own (already-correct) camera bounds:
   //These might be updated later to be fixed values if I standardise a mapsize.
@@ -274,7 +286,8 @@ void gameGsCreate(void) {
   s_pBmCannon_Proj = bitmapCreateFromPath("data/proj_sheet.bm",0);
   s_pBmCannon_Proj_Mask = bitmapCreateFromPath("data/proj_sheet_mask.bm",0);
 
-  for (UBYTE i = 0; i < NUM_DIRS; ++i) {
+  //for each frame, calculate the starting address
+  for (UBYTE i = 0; i < PROJ_FRAMES; ++i) {
     s_pProjFrameAddr[i] = bobCalcFrameAddress(s_pBmCannon_Proj,      i * PROJ_H);
     s_pProjMaskAddr[i]  = bobCalcFrameAddress(s_pBmCannon_Proj_Mask, i * PROJ_H);
 }
@@ -286,6 +299,9 @@ void gameGsCreate(void) {
   bobCalcFrameAddress(s_pBmShipTest,0),bobCalcFrameAddress(s_pBmShipTest_Mask,0),
   xpos,ypos); //I *think* this is correct
 
+  /*
+    for each projectile up to MAX set the frame address to the first frame in the list.
+  */
   for(short i = 0; i < MAX_PROJECTILES; i++){
     bobInit(&s_sBobProjectiles[i],
     PROJ_W, PROJ_H, 1,
@@ -468,7 +484,15 @@ void gameGsLoop(void) {
   if(keyCheck(KEY_R)){
     reload_weapon(&airship.weapons[airship.active_weapon],current_time);
   }
-  
+  if(keyCheck(KEY_Q)){
+    weapon_inst *w = &airship.weapons[airship.active_weapon];
+    if(w->projectile == &cannonProj_HE){
+      w->projectile = &cannonProj_AP;
+    }
+    else{
+      w->projectile = &cannonProj_HE;
+    }
+  }
   throttle_x = CLAMP(throttle_x, -99, 99);
   throttle_y = CLAMP(throttle_y, -99, 99);
   
@@ -482,21 +506,24 @@ void gameGsLoop(void) {
   //update the projectiles graphically
   for(short i = 0; i < projectile_count; i++){
     if (projectiles[i].active == 0) continue; //skip inactive projectiles
+    
     //convert from world space to screen space like with the airship.
     pYpos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(projectiles[i].pos.y)));
     pXpos = fix16_to_int(m_to_px(projectiles[i].pos.x));
 
      /* skip anything outside the visible window, so it never reaches the bob system */
-    if (pXpos + 16 <= (WORD)pCamera->uPos.uwX ||
+    if (pXpos + PROJ_W <= (WORD)pCamera->uPos.uwX ||
         pXpos >= (WORD)pCamera->uPos.uwX + (WORD)s_pVpMain->uwWidth ||
-        pYpos + 16 <= (WORD)pCamera->uPos.uwY ||
+        pYpos + PROJ_H <= (WORD)pCamera->uPos.uwY ||
         pYpos >= (WORD)pCamera->uPos.uwY + (WORD)s_pVpMain->uwHeight) {
         //logWrite("LOG Projectile %d offscreen, skipping bob update\n", i);
         continue;
     }
 
     //get the angle of the projectile and convert it to a frame index for the bob system, then set the bob frame and position.
-    UBYTE f = angle_to_frame(projectiles[i].angle);
+    UBYTE dir = angle_to_frame(projectiles[i].angle);
+    //using the bob index to get the offset to the start of the right projectiles artwork.
+    UBYTE f = projectiles[i].def->bob_index * NUM_DIRS + dir;
     bobSetFrame(&s_sBobProjectiles[i], s_pProjFrameAddr[f], s_pProjMaskAddr[f]);
 
     s_sBobProjectiles[i].sPos.uwX = pXpos;
@@ -508,13 +535,14 @@ void gameGsLoop(void) {
     if we have reached the end of projectile array and the first projectile is inactive, loop back to 0. 
     If MAX_PROJECTILES is large enough, any projectiles still active at the end of the array will be finished processing
     before projectile_count could possbily come back.
-    if projectiles start going missing or are double counting or being weird this is probably why.
   */
   if(projectile_count == MAX_PROJECTILES && projectiles[0].active == 0) projectile_count = 0;
+  
   //check if the active weapon is reloading, if it is then call the reload function to update the reload timer and check if it's finished.
   if(airship.weapons[airship.active_weapon].reloading == 1){
     reload_weapon(&airship.weapons[airship.active_weapon],current_time);
   }
+  
   //camera 
   cameraFollowTarget(pCamera, s_pVpMain, xpos, ypos);
   bobPush(&shipBob);
@@ -535,8 +563,6 @@ void gameGsLoop(void) {
   last_frame = current_time;
   //finished with all bobs
   bobPushingDone();
-  
-  //Update UI (to be moved into seperate function later)
  
   viewProcessManagers(s_pView);
   copProcessBlocks();
@@ -690,6 +716,11 @@ void updatePositionDisplay() {
     fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 100,20, 3, FONT_LAZY);
   }
 }
+
+void createProjectiles(){
+ 
+}
+
 //Clamp the position and velocity of an axis to ensure the object stays within bounds. If the position is out of bounds and the velocity is moving further out, the velocity is set to zero. 
 void clampAxis(fix16_t *pPos, fix16_t *pVel, fix16_t max) {
   if(*pPos < 0 && *pVel < 0) *pVel = 0;
