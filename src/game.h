@@ -12,7 +12,7 @@
 #define MAX_WEAPONS 8 //max weapons per ship, this is a placeholder until I can figure out how to do dynamic memory allocation
 #define MAX_PROJECTILES 64       //Max projectiles allowed on screen, massive number so it wont be tirggered
 #define NUM_DIRS 8
-#define NUM_AMMO_TYPES 2 //This sets how many projectile types there are. All proj artwork is in one long sheet, this says how many there are. Each type is 64px high
+#define NUM_AMMO_TYPES 3 //This sets how many projectile types there are. All proj artwork is in one long sheet, this says how many there are. Each type is 64px high
 #define PROJ_FRAMES (NUM_AMMO_TYPES * NUM_DIRS) //this gives how many indervidual frames of projs. Each 64px block has eight directions
 #define STEPS_PER_RAD F16(4.0 / 3.14159265)
 

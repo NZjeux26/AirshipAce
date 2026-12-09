@@ -54,8 +54,6 @@ static tBitMap *s_pBmShipTest_Mask;
 static tBitMap *s_pTiles;
 static tBitMap *s_pBmCannon_Proj;
 static tBitMap *s_pBmCannon_Proj_Mask;
-static tBitMap *s_pBmCannon_ProjAP;
-static tBitMap *s_pBmCannon_ProjAP_Mask;
 
 //UI Display, Font, Text etc
 tFont *fallfontsmall; //global for font
@@ -108,8 +106,10 @@ fix16_t testdt = 0;
 airship_obj airship;  //this is just a testing version, in a full version of the game i'd have these named correctly with ship types etc...
 engine_obj engine;
 weapon_def cannon;
+weapon_def machineGun;
 projectile_def cannonProj_HE;
 projectile_def cannonProj_AP;
+projectile_def machineGun_FMJ;
 projectile_inst projectiles[MAX_PROJECTILES]; // array holding all the projectiles logical values
 Atmosphere atmosphere;
 Constants constants;
@@ -167,22 +167,22 @@ void gameGsCreate(void) {
 
   //Build Fixed UI
   tTextBitMap *UIThrottleXStatic = fontCreateTextBitMapFromStr(fallfontsmall, "TX ");
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleXStatic, 0,10, 3, FONT_COOKIE);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleXStatic, 0,10, 30, FONT_COOKIE);
 
   tTextBitMap *UIThrottleYStatic = fontCreateTextBitMapFromStr(fallfontsmall, "TY ");
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleYStatic, 0,20, 3, FONT_COOKIE);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleYStatic, 0,20, 30, FONT_COOKIE);
   
   tTextBitMap *UIVelocityXStatic = fontCreateTextBitMapFromStr(fallfontsmall, "VX ");
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityXStatic, 35,10, 3, FONT_COOKIE);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityXStatic, 35,10, 30, FONT_COOKIE);
 
   tTextBitMap *UIVelocityYStatic = fontCreateTextBitMapFromStr(fallfontsmall, "VY ");
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYStatic, 35,20, 3, FONT_COOKIE);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYStatic, 35,20, 30, FONT_COOKIE);
 
   tTextBitMap *UIPositionXStatic = fontCreateTextBitMapFromStr(fallfontsmall, "PX ");
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIPositionXStatic, 80,10, 3, FONT_COOKIE);  
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIPositionXStatic, 80,10, 30, FONT_COOKIE);  
 
   tTextBitMap *UIPositionYStatic = fontCreateTextBitMapFromStr(fallfontsmall, "PY ");
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIPositionYStatic, 80,20, 3, FONT_COOKIE);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIPositionYStatic, 80,20, 30, FONT_COOKIE);
 
   //create the atmosphere
   constants = constants_init(); //setup the constants
@@ -224,16 +224,22 @@ void gameGsCreate(void) {
   engine.thrust = F16(0); //initial value for thrust, it's calculated each frame along with everything else.
 
   //create the weapon (just one for now)
-  cannon.mass = 8.0;
+  cannon.mass = 8;
   cannon.type = 0;
-  cannon.muzzle_vel = F16(0.5);
+  cannon.muzzle_vel = F16(20);
   cannon.mag_size = 40;
   cannon.fire_interval = 5;
   cannon.reload_time = 100; //in frames so 100 frames is 2sec
-  //cannon.projectile = &cannonProj_HE; //sets the projectile type.
+  
+  machineGun.mass = 3;
+  machineGun.type = 1;
+  machineGun.muzzle_vel = F16(5);
+  machineGun.mag_size = 100;
+  machineGun.fire_interval = 2;
+  machineGun.reload_time = 50;
     
   //airship weapons setup
-  airship.weapons[0].def = &cannon;
+  airship.weapons[0].def = &cannon; //need to have a check between the weapon and the projectile to make sure they are compatible.
   airship.weapons[0].health = 100;
   airship.weapons[0].total_ammo = 160;
   airship.weapons[0].cooldown_time = 0;
@@ -242,6 +248,15 @@ void gameGsCreate(void) {
   airship.weapons[0].reloading = 0;
   airship.weapons[0].projectile = &cannonProj_HE;
 
+  airship.weapons[1].def = &machineGun; //need to have a check between the weapon and the projectile to make sure they are compatible.
+  airship.weapons[1].health = 100;
+  airship.weapons[1].total_ammo = 500;
+  airship.weapons[1].cooldown_time = 0;
+  airship.weapons[1].current_mag_count = machineGun.mag_size;
+  airship.weapons[1].reload_timer = 0;
+  airship.weapons[1].reloading = 0;
+  airship.weapons[1].projectile = &machineGun_FMJ;
+  
   //projectiles defs
   cannonProj_HE.mass = 200;
   cannonProj_HE.damage = 15;
@@ -254,6 +269,12 @@ void gameGsCreate(void) {
   cannonProj_AP.ttl = 100;
   cannonProj_AP.bob_index = 1;
   cannonProj_AP.behaviour = 1;
+
+  machineGun_FMJ.mass = 5;
+  machineGun_FMJ.damage = 2;
+  machineGun_FMJ.ttl = 100;
+  machineGun_FMJ.bob_index = 2;
+  machineGun_FMJ.behaviour = 1;
 
   //constant — this reuses ACE's own (already-correct) camera bounds:
   //These might be updated later to be fixed values if I standardise a mapsize.
@@ -481,9 +502,11 @@ void gameGsLoop(void) {
     }
  
   }
+
   if(keyCheck(KEY_R)){
     reload_weapon(&airship.weapons[airship.active_weapon],current_time);
   }
+  //switch the ammo types demo
   if(keyCheck(KEY_Q)){
     weapon_inst *w = &airship.weapons[airship.active_weapon];
     if(w->projectile == &cannonProj_HE){
@@ -493,6 +516,12 @@ void gameGsLoop(void) {
       w->projectile = &cannonProj_HE;
     }
   }
+
+  if(keyCheck(KEY_1)){
+    airship.active_weapon = 0;
+  }
+  if(keyCheck(KEY_2)) airship.active_weapon = 1;
+  
   throttle_x = CLAMP(throttle_x, -99, 99);
   throttle_y = CLAMP(throttle_y, -99, 99);
   
@@ -654,8 +683,8 @@ void updateThrottleDisplay() {
   blitRect(s_pScoreBuffer->pBack, 15,20, UIThrottleYBitmap->uwActualWidth, UIThrottleYBitmap->uwActualHeight,0);
   fontFillTextBitMap(fallfontsmall, UIThrottleXBitmap, displaybufferX);
   fontFillTextBitMap(fallfontsmall, UIThrottleYBitmap, displaybufferY);
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleXBitmap, 15,10, 3, FONT_COOKIE);
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleYBitmap, 15,20, 3, FONT_COOKIE);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleXBitmap, 15,10, 30, FONT_COOKIE);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleYBitmap, 15,20, 30, FONT_COOKIE);
 }
 /*
   takes the velocity values from the airship struct and converts them to strings, then updates the display if they have changed since the last frame. 
@@ -677,14 +706,14 @@ void updateVelocityDisplay() {
     strcpy(displaybufferX, newX);
     blitRect(s_pScoreBuffer->pBack, 50,10, UIVelocityXBitmap->uwActualWidth, UIVelocityXBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
     fontFillTextBitMap(fallfontsmall, UIVelocityXBitmap, displaybufferX);
-    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityXBitmap, 50,10, 3, FONT_LAZY);
+    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityXBitmap, 50,10, 30, FONT_LAZY);
   }
 
   if(strcmp(newY, displaybufferY) != 0) {
     strcpy(displaybufferY, newY);
     blitRect(s_pScoreBuffer->pBack, 50,20, UIVelocityYBitmap->uwActualWidth, UIVelocityYBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
     fontFillTextBitMap(fallfontsmall, UIVelocityYBitmap, displaybufferY);
-    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 50,20, 3, FONT_LAZY);
+    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 50,20, 30, FONT_LAZY);
   }
 
 }
@@ -706,14 +735,14 @@ void updatePositionDisplay() {
     strcpy(displaybufferX, newX);
     blitRect(s_pScoreBuffer->pBack, 100,10, UIVelocityXBitmap->uwActualWidth, UIVelocityXBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
     fontFillTextBitMap(fallfontsmall, UIVelocityXBitmap, displaybufferX);
-    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityXBitmap, 100,10, 3, FONT_LAZY);
+    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityXBitmap, 100,10, 30, FONT_LAZY);
   }
 
   if(strcmp(newY, displaybufferY) != 0) {
     strcpy(displaybufferY, newY);
     blitRect(s_pScoreBuffer->pBack, 100,20, UIVelocityYBitmap->uwActualWidth, UIVelocityYBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
     fontFillTextBitMap(fallfontsmall, UIVelocityYBitmap, displaybufferY);
-    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 100,20, 3, FONT_LAZY);
+    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 100,20, 30, FONT_LAZY);
   }
 }
 
