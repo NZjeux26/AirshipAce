@@ -38,6 +38,18 @@
 #define PROJ_W 16
 #define PROJ_H 8
 
+//put these here instead of the header since it's doing stupid shit with multi calls and thinks it's being decleared in multiple files
+//cannot be larger than 15 chars due to buffer restriction
+char *weapon_names[] = {
+    "cannon",
+    "machine gun",
+};
+
+char *projectile_names[] = {
+    "cannon HE",
+    "cannon AP",
+    "MG FMJ"
+};
 
 //Viewports and Tile manager
 static tView *s_pView; // View containing all the viewports
@@ -63,8 +75,13 @@ tTextBitMap *UIVelocityXBitmap;
 tTextBitMap *UIVelocityYBitmap;
 tTextBitMap *UIPositionXBitmap;
 tTextBitMap *UIPositionYBitmap;
+tTextBitMap *UIWeaponDisplayBitmap;
+tTextBitMap *UIAmmoTypeDisplayBitmap;
+tTextBitMap *UIAmmoCountDisplayBitmap;
+
 char displaybufferX[20];
 char displaybufferY[20];
+char ammobuffer[20];
 tCameraManager *pCamera;
 
 //bobs
@@ -93,6 +110,7 @@ BYTE increase_throttle_y = false;
 BYTE increase_throttle_x = false;
 short throttle_y = 0;
 short throttle_x = 0;
+short weaponfiller = 0;
 fix16_t g_maxPosY;
 fix16_t g_maxPosX;
 fix16_t g_maxPosX_m;
@@ -184,6 +202,9 @@ void gameGsCreate(void) {
   tTextBitMap *UIPositionYStatic = fontCreateTextBitMapFromStr(fallfontsmall, "PY ");
   fontDrawTextBitMap(s_pScoreBuffer->pBack, UIPositionYStatic, 80,20, 30, FONT_COOKIE);
 
+  tTextBitMap *UIWeaponDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall,"WEP ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIWeaponDisplayStatic, 130,10, 30, FONT_COOKIE);
+
   //create the atmosphere
   constants = constants_init(); //setup the constants
   create_atmosphere(&atmosphere,&constants); //create the three parameters with the sealevel constants
@@ -202,7 +223,7 @@ void gameGsCreate(void) {
   airship.length = F16(23.25);
   airship.diameter = F16(3.05);
   airship.volume = calculate_volume(airship.length,airship.diameter);
-  airship.dryMass = 205;
+  airship.dryMass = 203;
   airship.engines = 4;
   airship.cd = F16(0.029);
   airship.frontal_area = calculate_frontal_area(airship.diameter);
@@ -233,9 +254,9 @@ void gameGsCreate(void) {
   
   machineGun.mass = 3;
   machineGun.type = 1;
-  machineGun.muzzle_vel = F16(5);
+  machineGun.muzzle_vel = F16(30);
   machineGun.mag_size = 100;
-  machineGun.fire_interval = 2;
+  machineGun.fire_interval = 3;
   machineGun.reload_time = 50;
     
   //airship weapons setup
@@ -262,13 +283,13 @@ void gameGsCreate(void) {
   cannonProj_HE.damage = 15;
   cannonProj_HE.ttl = 100; //frames at 50fps
   cannonProj_HE.bob_index = 0;
-  cannonProj_HE.behaviour = 2;
+  cannonProj_HE.behaviour = 0;
 
   cannonProj_AP.mass = 200;
   cannonProj_AP.damage = 20;
   cannonProj_AP.ttl = 100;
   cannonProj_AP.bob_index = 1;
-  cannonProj_AP.behaviour = 1;
+  cannonProj_AP.behaviour = 0;
 
   machineGun_FMJ.mass = 5;
   machineGun_FMJ.damage = 2;
@@ -346,22 +367,34 @@ void gameGsCreate(void) {
   blitCopy(pBmMouseCursorSrc, 0,0,
   pBmMouseCursorData,0,0,16,16,MINTERM_COOKIE);
 
-  //create the throttle text bitmap buffers.
+  /* create the text display buffers */
+  
+  //These a shorts 
   throttle_x = 999;
   throttle_y = 999;
-  
-  stringDecimalFromULong(throttle_x,displaybufferX);
-  stringDecimalFromULong(throttle_y,displaybufferY);
 
+
+  //convert to strings, then feed into the display buffers
+  stringDecimalFromULong(throttle_x,displaybufferX);
+  stringDecimalFromULong(throttle_y,displaybufferY);;
+
+  //then feed into the actual bitmap
   UIThrottleXBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferX); 
   UIThrottleYBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferY);
   UIVelocityXBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferX);
   UIVelocityYBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferY);
   UIPositionXBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferX);
   UIPositionYBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferY);
+  UIWeaponDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"machine_gun");
 
   throttle_x = 0;
   throttle_y = 0;
+  weaponfiller = 0;
+  
+  //put the active weapon on the display stright away.
+  updateWeaponDisplay();
+
+  //start the timer and the frame counter
   startTime = timerGet();
   
   frame_delay = 50 / 1000;
@@ -411,11 +444,6 @@ void gameGsLoop(void) {
   fix16_t totalthurst = fix16_mul(engine.thrust, fix16_from_int(airship.engines));
   fix16_t enginethrust_y = fix16_mul(totalthurst, fix16_div(fix16_from_int(throttle_y), fix16_from_int(100)));
   fix16_t enginethrust_x = fix16_mul(totalthurst, fix16_div(fix16_from_int(throttle_x), fix16_from_int(100)));
-
-  //weapons forces
-  //if(projectiles[projectile_count].active > 0){
- 
-  //}
   
   //calculate the netforce acting on the ship and the acceleration from that
   fix16_t net_force_y = fix16_add(fix16_sub(fix16_sub(bforce,force_gravity),y_drag),enginethrust_y);//some of these fix16 sub/add might need replaced 
@@ -458,8 +486,8 @@ void gameGsLoop(void) {
   ypos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(airship.pos.y))); //Take the gPosMaxY which is the total Y length of the tilemap and sibtract from the so the airship starts at the bottom
   xpos = fix16_to_int(m_to_px(airship.pos.x));
 
-  // //update the position display on the score viewport
-  // updatePositionDisplay();
+  //update the position display on the score viewport
+  updatePositionDisplay();
   
   #if AIRSHIP_DEBUG
     logWrite("LOG AirshipPOS %d\n", ypos);
@@ -507,21 +535,26 @@ void gameGsLoop(void) {
     reload_weapon(&airship.weapons[airship.active_weapon],current_time);
   }
   //switch the ammo types demo
-  if(keyCheck(KEY_Q)){
-    weapon_inst *w = &airship.weapons[airship.active_weapon];
-    if(w->projectile == &cannonProj_HE){
-      w->projectile = &cannonProj_AP;
-    }
-    else{
-      w->projectile = &cannonProj_HE;
-    }
-  }
+  // if(keyCheck(KEY_Q)){
+  //   weapon_inst *w = &airship.weapons[airship.active_weapon];
+  //   if(w->projectile == &cannonProj_HE){
+  //     w->projectile = &cannonProj_AP;
+  //   }
+  //   else{
+  //     w->projectile = &cannonProj_HE;
+  //   }
+  // }
 
+  //Swap the active weapon
   if(keyCheck(KEY_1)){
     airship.active_weapon = 0;
+    updateWeaponDisplay();
   }
-  if(keyCheck(KEY_2)) airship.active_weapon = 1;
-  
+  if(keyCheck(KEY_2)){
+    airship.active_weapon = 1;
+    updateWeaponDisplay();
+  }
+
   throttle_x = CLAMP(throttle_x, -99, 99);
   throttle_y = CLAMP(throttle_y, -99, 99);
   
@@ -686,6 +719,17 @@ void updateThrottleDisplay() {
   fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleXBitmap, 15,10, 30, FONT_COOKIE);
   fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleYBitmap, 15,20, 30, FONT_COOKIE);
 }
+
+void updateWeaponDisplay(){
+  char newWeapon[15];
+  
+  strcpy(newWeapon,weapon_names[airship.weapons[airship.active_weapon].def->type]);
+
+  blitRect(s_pScoreBuffer->pBack,160,10, UIWeaponDisplayBitmap->uwActualWidth,UIWeaponDisplayBitmap->uwActualHeight,0);//blanker to wipe previous entry
+  fontFillTextBitMap(fallfontsmall,UIWeaponDisplayBitmap,newWeapon);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack,UIWeaponDisplayBitmap,160,10,30,FONT_LAZY);
+}
+
 /*
   takes the velocity values from the airship struct and converts them to strings, then updates the display if they have changed since the last frame. 
 */
@@ -740,7 +784,7 @@ void updatePositionDisplay() {
 
   if(strcmp(newY, displaybufferY) != 0) {
     strcpy(displaybufferY, newY);
-    blitRect(s_pScoreBuffer->pBack, 100,20, UIVelocityYBitmap->uwActualWidth, UIVelocityYBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
+    blitRect(s_pScoreBuffer->pBack, 100,20, UIVelocityYBitmap->uwActualWidth, UIVelocityYBitmap->uwActualHeight,10); //set to diff colour so i can see where the box is
     fontFillTextBitMap(fallfontsmall, UIVelocityYBitmap, displaybufferY);
     fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 100,20, 30, FONT_LAZY);
   }

@@ -22,6 +22,8 @@ extern fix16_t g_maxPosX;
 extern fix16_t g_maxPosY_m;
 extern fix16_t g_maxPosX_m;
 
+//will use the type for this to simplfy, make a matrix for compatiaibilty later when needed.
+
 void gameGsCreate(void);
 void gameGsLoop(void);
 void gameGsDestroy(void);
@@ -32,6 +34,8 @@ void formatSignedValue(WORD value, char *buffer);
 void updateThrottleDisplay();
 void updateVelocityDisplay();
 void updatePositionDisplay();
+void updateWeaponDisplay();
+void updateAmmoDisplay();
 void clampAxis(fix16_t *pPos, fix16_t *pVel, fix16_t max);
 void updateMousepos(short mouseX, short mouseY);
 void createProjectiles(void);
