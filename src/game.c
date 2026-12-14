@@ -205,6 +205,9 @@ void gameGsCreate(void) {
   tTextBitMap *UIWeaponDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall,"WEP ");
   fontDrawTextBitMap(s_pScoreBuffer->pBack, UIWeaponDisplayStatic, 130,10, 30, FONT_COOKIE);
 
+  tTextBitMap *UIAmmoTypeDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall,"PROJ ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIAmmoTypeDisplayStatic, 130,20, 30, FONT_COOKIE);
+
   //create the atmosphere
   constants = constants_init(); //setup the constants
   create_atmosphere(&atmosphere,&constants); //create the three parameters with the sealevel constants
@@ -258,7 +261,7 @@ void gameGsCreate(void) {
   machineGun.mag_size = 100;
   machineGun.fire_interval = 3;
   machineGun.reload_time = 50;
-    
+
   //airship weapons setup
   airship.weapons[0].def = &cannon; //need to have a check between the weapon and the projectile to make sure they are compatible.
   airship.weapons[0].health = 100;
@@ -283,19 +286,22 @@ void gameGsCreate(void) {
   cannonProj_HE.damage = 15;
   cannonProj_HE.ttl = 100; //frames at 50fps
   cannonProj_HE.bob_index = 0;
-  cannonProj_HE.behaviour = 0;
+  cannonProj_HE.name = 0;
+  cannonProj_HE.type = 0;
 
   cannonProj_AP.mass = 200;
   cannonProj_AP.damage = 20;
   cannonProj_AP.ttl = 100;
   cannonProj_AP.bob_index = 1;
-  cannonProj_AP.behaviour = 0;
+  cannonProj_AP.name = 1;
+  cannonProj_AP.type = 0;
 
   machineGun_FMJ.mass = 5;
   machineGun_FMJ.damage = 2;
   machineGun_FMJ.ttl = 100;
   machineGun_FMJ.bob_index = 2;
-  machineGun_FMJ.behaviour = 1;
+  machineGun_FMJ.name = 2;
+  machineGun_FMJ.type = 1;
 
   //constant — this reuses ACE's own (already-correct) camera bounds:
   //These might be updated later to be fixed values if I standardise a mapsize.
@@ -386,6 +392,7 @@ void gameGsCreate(void) {
   UIPositionXBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferX);
   UIPositionYBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferY);
   UIWeaponDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"machine_gun");
+  UIAmmoTypeDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"cannon_AP1");
 
   throttle_x = 0;
   throttle_y = 0;
@@ -393,6 +400,7 @@ void gameGsCreate(void) {
   
   //put the active weapon on the display stright away.
   updateWeaponDisplay();
+  updateProjectileDisplay();
 
   //start the timer and the frame counter
   startTime = timerGet();
@@ -535,24 +543,28 @@ void gameGsLoop(void) {
     reload_weapon(&airship.weapons[airship.active_weapon],current_time);
   }
   //switch the ammo types demo
-  // if(keyCheck(KEY_Q)){
-  //   weapon_inst *w = &airship.weapons[airship.active_weapon];
-  //   if(w->projectile == &cannonProj_HE){
-  //     w->projectile = &cannonProj_AP;
-  //   }
-  //   else{
-  //     w->projectile = &cannonProj_HE;
-  //   }
-  // }
+  if(keyCheck(KEY_Q)){
+    weapon_inst *w = &airship.weapons[airship.active_weapon];
+    if(w->projectile == &cannonProj_HE){
+      w->projectile = &cannonProj_AP;
+    }
+    else{
+      w->projectile = &cannonProj_HE;
+    }
+    updateProjectileDisplay();
+  }
 
   //Swap the active weapon
+  //is this actually swapping the active projectile too? it does at first but if you change the proj it doesn't afterwards.
   if(keyCheck(KEY_1)){
     airship.active_weapon = 0;
     updateWeaponDisplay();
+    updateProjectileDisplay();
   }
   if(keyCheck(KEY_2)){
     airship.active_weapon = 1;
     updateWeaponDisplay();
+    updateProjectileDisplay();
   }
 
   throttle_x = CLAMP(throttle_x, -99, 99);
@@ -730,6 +742,15 @@ void updateWeaponDisplay(){
   fontDrawTextBitMap(s_pScoreBuffer->pBack,UIWeaponDisplayBitmap,160,10,30,FONT_LAZY);
 }
 
+void updateProjectileDisplay(){
+  char newProj[15];
+
+  strcpy(newProj,projectile_names[airship.weapons[airship.active_weapon].projectile->name]);
+  blitRect(s_pScoreBuffer->pBack,160,20,UIAmmoTypeDisplayBitmap->uwActualWidth,UIAmmoTypeDisplayBitmap->uwActualHeight,0);
+  fontFillTextBitMap(fallfontsmall,UIAmmoTypeDisplayBitmap,newProj);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack,UIAmmoTypeDisplayBitmap,160,20,30, FONT_LAZY);
+}
+
 /*
   takes the velocity values from the airship struct and converts them to strings, then updates the display if they have changed since the last frame. 
 */
@@ -784,7 +805,7 @@ void updatePositionDisplay() {
 
   if(strcmp(newY, displaybufferY) != 0) {
     strcpy(displaybufferY, newY);
-    blitRect(s_pScoreBuffer->pBack, 100,20, UIVelocityYBitmap->uwActualWidth, UIVelocityYBitmap->uwActualHeight,10); //set to diff colour so i can see where the box is
+    blitRect(s_pScoreBuffer->pBack, 100,20, UIVelocityYBitmap->uwActualWidth, UIVelocityYBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
     fontFillTextBitMap(fallfontsmall, UIVelocityYBitmap, displaybufferY);
     fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 100,20, 30, FONT_LAZY);
   }

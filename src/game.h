@@ -35,6 +35,7 @@ void updateThrottleDisplay();
 void updateVelocityDisplay();
 void updatePositionDisplay();
 void updateWeaponDisplay();
+void updateProjectileDisplay();
 void updateAmmoDisplay();
 void clampAxis(fix16_t *pPos, fix16_t *pVel, fix16_t max);
 void updateMousepos(short mouseX, short mouseY);
@@ -58,6 +59,8 @@ typedef struct {
     short damage;
     ULONG ttl;
     UBYTE behaviour;
+    UBYTE name; //index for the proj name in the names enum for the UI
+    UBYTE type; //types of weapons the proj is allowed to be with
     UBYTE bob_index; //The index to start bob drawing from. each proj has eight tiles of 16x8. 
 } projectile_def;
 
@@ -76,6 +79,7 @@ typedef struct {
 typedef struct{
     short mass;         //mass of the weapon, to be added to an airship_obj WeaponMass
     UBYTE type;         //type of weapon, allows restriction of hardpoints to weapon types.
+    UBYTE name;         //name index for the enum struct.
     short mag_size;     //Maximum amount of ammo this unit can store
     fix16_t muzzle_vel;   //how fast the object being shot out is, for both the bullet sprite and physics engine
     ULONG reload_time;  //How long the gun takes to reloadn(in frames)
