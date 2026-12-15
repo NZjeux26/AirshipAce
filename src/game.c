@@ -78,6 +78,7 @@ tTextBitMap *UIPositionYBitmap;
 tTextBitMap *UIWeaponDisplayBitmap;
 tTextBitMap *UIAmmoTypeDisplayBitmap;
 tTextBitMap *UIAmmoCountDisplayBitmap;
+tTextBitMap *UITotalAmmoDisplayBitmap;
 
 char displaybufferX[20];
 char displaybufferY[20];
@@ -110,7 +111,6 @@ BYTE increase_throttle_y = false;
 BYTE increase_throttle_x = false;
 short throttle_y = 0;
 short throttle_x = 0;
-short weaponfiller = 0;
 fix16_t g_maxPosY;
 fix16_t g_maxPosX;
 fix16_t g_maxPosX_m;
@@ -207,6 +207,18 @@ void gameGsCreate(void) {
 
   tTextBitMap *UIAmmoTypeDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall,"PROJ ");
   fontDrawTextBitMap(s_pScoreBuffer->pBack, UIAmmoTypeDisplayStatic, 130,20, 30, FONT_COOKIE);
+
+  // tTextBitMap *UIAmmoTotalDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall,"CURR ");
+  // fontDrawTextBitMap(s_pScoreBuffer->pBack, UIAmmoTotalDisplayStatic, 225,10,30,FONT_COOKIE);
+
+  // tTextBitMap *UIAmmoMagDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall, "REM ");
+  // fontDrawTextBitMap(s_pScoreBuffer->pBack,UIAmmoMagDisplayStatic, 225,20,30, FONT_COOKIE);
+
+  // tTextBitMap *UICurrentAmmoStatic = fontCreateTextBitMapFromStr(fallfontsmall, "MAG ");
+  // fontDrawTextBitMap(s_pScoreBuffer->pBack, UICurrentAmmoStatic, 250,10,30,FONT_COOKIE);
+
+  // tTextBitMap *UITotalAmmoStatic = fontCreateTextBitMapFromStr(fallfontsmall, "Tot: ");
+  // fontDrawTextBitMap(s_pScoreBuffer->pBack, UITotalAmmoStatic, 250,20,30,FONT_COOKIE);
 
   //create the atmosphere
   constants = constants_init(); //setup the constants
@@ -383,6 +395,7 @@ void gameGsCreate(void) {
   //convert to strings, then feed into the display buffers
   stringDecimalFromULong(throttle_x,displaybufferX);
   stringDecimalFromULong(throttle_y,displaybufferY);;
+  //stringDecimalFromULong(throttle_x,ammobuffer);
 
   //then feed into the actual bitmap
   UIThrottleXBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferX); 
@@ -392,15 +405,20 @@ void gameGsCreate(void) {
   UIPositionXBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferX);
   UIPositionYBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferY);
   UIWeaponDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"machine_gun");
-  UIAmmoTypeDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"cannon_AP1");
+  UIAmmoTypeDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"cannon_AP");
+  UIAmmoCountDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"999");
+  UITotalAmmoDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"9999");
 
   throttle_x = 0;
   throttle_y = 0;
-  weaponfiller = 0;
   
   //put the active weapon on the display stright away.
   updateWeaponDisplay();
   updateProjectileDisplay();
+  for(BYTE i = 0; i < 4; i++){
+    updateAmmoDisplay();
+  }
+  updateTotalAmmoDisplay();
 
   //start the timer and the frame counter
   startTime = timerGet();
@@ -525,7 +543,9 @@ void gameGsLoop(void) {
     
     //fire weapon
     fire_weapon(&airship,projectiles,&projectile_count,current_time,aimX,aimY);
-    
+    for(BYTE i = 0; i < 4; i++){
+    updateAmmoDisplay();
+    }
     //since projectile count is increased after weapon firing we need to select the previous array member.
     //since the increase always happens after a round is fired, no chance for a underflow
 
@@ -541,6 +561,10 @@ void gameGsLoop(void) {
 
   if(keyCheck(KEY_R)){
     reload_weapon(&airship.weapons[airship.active_weapon],current_time);
+    for(BYTE i = 0; i < 4; i++){
+    updateAmmoDisplay();
+    }
+    updateTotalAmmoDisplay();
   }
   //switch the ammo types demo
   if(keyCheck(KEY_Q)){
@@ -552,6 +576,10 @@ void gameGsLoop(void) {
       w->projectile = &cannonProj_HE;
     }
     updateProjectileDisplay();
+    for(BYTE i = 0; i < 4; i++){
+    updateAmmoDisplay();
+    }
+    updateTotalAmmoDisplay();
   }
 
   //Swap the active weapon
@@ -560,11 +588,19 @@ void gameGsLoop(void) {
     airship.active_weapon = 0;
     updateWeaponDisplay();
     updateProjectileDisplay();
+    for(BYTE i = 0; i < 4; i++){
+    updateAmmoDisplay();
+    }
+    updateTotalAmmoDisplay();
   }
   if(keyCheck(KEY_2)){
     airship.active_weapon = 1;
     updateWeaponDisplay();
     updateProjectileDisplay();
+    for(BYTE i = 0; i < 4; i++){
+    updateAmmoDisplay();
+    }
+    updateTotalAmmoDisplay();
   }
 
   throttle_x = CLAMP(throttle_x, -99, 99);
@@ -751,6 +787,29 @@ void updateProjectileDisplay(){
   fontDrawTextBitMap(s_pScoreBuffer->pBack,UIAmmoTypeDisplayBitmap,160,20,30, FONT_LAZY);
 }
 
+void updateAmmoDisplay(){
+  static UBYTE frameCounter = 0;
+  if(++frameCounter < 4) return;   // ~12-13Hz at 50fps - plenty readable
+  frameCounter = 0;
+
+  char newMag[15];
+
+  formatSignedValue(airship.weapons[airship.active_weapon].current_mag_count,newMag);
+  
+  blitRect(s_pScoreBuffer->pBack, 230,10,UIAmmoCountDisplayBitmap->uwActualWidth,UIAmmoCountDisplayBitmap->uwActualHeight,0);
+  fontFillTextBitMap(fallfontsmall,UIAmmoCountDisplayBitmap,newMag);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIAmmoCountDisplayBitmap, 230,10,30, FONT_LAZY);
+}
+
+void updateTotalAmmoDisplay(){
+  char newTotal[15];
+
+  formatSignedValue(airship.weapons[airship.active_weapon].total_ammo,newTotal);
+  blitRect(s_pScoreBuffer->pBack, 230,20,UITotalAmmoDisplayBitmap->uwActualWidth,UITotalAmmoDisplayBitmap->uwActualHeight,0);
+  fontFillTextBitMap(fallfontsmall,UITotalAmmoDisplayBitmap,newTotal);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UITotalAmmoDisplayBitmap, 230,20,30, FONT_LAZY);
+}
+
 /*
   takes the velocity values from the airship struct and converts them to strings, then updates the display if they have changed since the last frame. 
 */
@@ -809,10 +868,6 @@ void updatePositionDisplay() {
     fontFillTextBitMap(fallfontsmall, UIVelocityYBitmap, displaybufferY);
     fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 100,20, 30, FONT_LAZY);
   }
-}
-
-void createProjectiles(){
- 
 }
 
 //Clamp the position and velocity of an axis to ensure the object stays within bounds. If the position is out of bounds and the velocity is moving further out, the velocity is set to zero. 

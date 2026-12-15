@@ -37,6 +37,7 @@ void updatePositionDisplay();
 void updateWeaponDisplay();
 void updateProjectileDisplay();
 void updateAmmoDisplay();
+void updateTotalAmmoDisplay();
 void clampAxis(fix16_t *pPos, fix16_t *pVel, fix16_t max);
 void updateMousepos(short mouseX, short mouseY);
 void createProjectiles(void);
