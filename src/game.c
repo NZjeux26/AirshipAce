@@ -2,6 +2,7 @@
 #include "atmosphere.h"
 #include "states.h"
 #include "weapons.h"
+#include "armoury.h"
 #include <ace/managers/key.h>
 #include <ace/managers/game.h>
 #include <ace/managers/system.h>
@@ -25,8 +26,6 @@
 //Defines Setup for the game, including the playfield size, camera margins, and other constants.
 #define ATMOSPHERE_DEBUG 0
 #define AIRSHIP_DEBUG 0
-#define PLAYFIELD_HEIGHT (256-32) //32 for the top viewport height
-#define PLAYFIELD_WIDTH 320
 #define CAMERA_MARGIN_X 140       // Tunable follow behavior - how close to the edge before camera engages
 #define CAMERA_MARGIN_Y 30
 #define FRAME_SEC 20
@@ -39,7 +38,7 @@
 #define PROJ_H 8
 
 //put these here instead of the header since it's doing stupid shit with multi calls and thinks it's being decleared in multiple files
-//cannot be larger than 15 chars due to buffer restriction
+//cannot be larger than 11 chars due to buffer restriction
 char *weapon_names[] = {
     "cannon",
     "machine gun",
@@ -208,18 +207,6 @@ void gameGsCreate(void) {
   tTextBitMap *UIAmmoTypeDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall,"PROJ ");
   fontDrawTextBitMap(s_pScoreBuffer->pBack, UIAmmoTypeDisplayStatic, 130,20, 30, FONT_COOKIE);
 
-  // tTextBitMap *UIAmmoTotalDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall,"CURR ");
-  // fontDrawTextBitMap(s_pScoreBuffer->pBack, UIAmmoTotalDisplayStatic, 225,10,30,FONT_COOKIE);
-
-  // tTextBitMap *UIAmmoMagDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall, "REM ");
-  // fontDrawTextBitMap(s_pScoreBuffer->pBack,UIAmmoMagDisplayStatic, 225,20,30, FONT_COOKIE);
-
-  // tTextBitMap *UICurrentAmmoStatic = fontCreateTextBitMapFromStr(fallfontsmall, "MAG ");
-  // fontDrawTextBitMap(s_pScoreBuffer->pBack, UICurrentAmmoStatic, 250,10,30,FONT_COOKIE);
-
-  // tTextBitMap *UITotalAmmoStatic = fontCreateTextBitMapFromStr(fallfontsmall, "Tot: ");
-  // fontDrawTextBitMap(s_pScoreBuffer->pBack, UITotalAmmoStatic, 250,20,30,FONT_COOKIE);
-
   //create the atmosphere
   constants = constants_init(); //setup the constants
   create_atmosphere(&atmosphere,&constants); //create the three parameters with the sealevel constants
@@ -230,90 +217,24 @@ void gameGsCreate(void) {
     logWrite("LOG Density1: %d\n", fix16_to_int(atmosphere.denisty));
   #endif
 
-  //create the airship *this is to be moved to an seperate function later.
-  // Ship classes, have premade functions for them.
-  airship.pos = createVector2D(px_to_m(F16(PLAYFIELD_WIDTH / 2)), F16(0));
-  airship.bw = 16;
-  airship.bh = 14;
-  airship.length = F16(23.25);
-  airship.diameter = F16(3.05);
-  airship.volume = calculate_volume(airship.length,airship.diameter);
-  airship.dryMass = 203;
-  airship.engines = 4;
-  airship.cd = F16(0.029);
-  airship.frontal_area = calculate_frontal_area(airship.diameter);
-  airship.lateral_area = calculate_lateral_area(airship.length,airship.diameter);
-  airship.xvel_max = F16(10.0);
-  airship.yvel_max = F16(10.0);
-  airship.weapon_count = 1;
-  airship.team = 0; //player team
-  airship.active_weapon = 0; //set the active weapon to the first weapon in the array
-
-  //create the engine
-  engine.mass = 2;
-  engine.fuel_flow = F16(0.719);
-  engine.prop_diameter = F16(2.032);
-  engine.prop_efficiency = F16(0.83);
-  engine.thrust = F16(0);
-  engine.ve = F16(3.5);
-  engine.prop_area = cal_prop_area(&engine);
-  engine.thrust = F16(0); //initial value for thrust, it's calculated each frame along with everything else.
-
-  //create the weapon (just one for now)
-  cannon.mass = 8;
-  cannon.type = 0;
-  cannon.muzzle_vel = F16(20);
-  cannon.mag_size = 40;
-  cannon.fire_interval = 5;
-  cannon.reload_time = 100; //in frames so 100 frames is 2sec
+  //When doing this in a live game maybe it needs a little thing so who is enemey and player is set after
+  //Would the AI player need to be controlled using physics? 
   
-  machineGun.mass = 3;
-  machineGun.type = 1;
-  machineGun.muzzle_vel = F16(30);
-  machineGun.mag_size = 100;
-  machineGun.fire_interval = 3;
-  machineGun.reload_time = 50;
+  //could all the engines and projectiles also be moved to the armoury and created there, then just mounted to the ship in the game state?
+  //create the engines
+  createSimpleEngine(&engine);
 
-  //airship weapons setup
-  airship.weapons[0].def = &cannon; //need to have a check between the weapon and the projectile to make sure they are compatible.
-  airship.weapons[0].health = 100;
-  airship.weapons[0].total_ammo = 160;
-  airship.weapons[0].cooldown_time = 0;
-  airship.weapons[0].current_mag_count = cannon.mag_size;
-  airship.weapons[0].reload_timer = 0;
-  airship.weapons[0].reloading = 0;
-  airship.weapons[0].projectile = &cannonProj_HE;
+  //create the weapons
+  createCannon(&cannon);
+  createMachineGun(&machineGun);
 
-  airship.weapons[1].def = &machineGun; //need to have a check between the weapon and the projectile to make sure they are compatible.
-  airship.weapons[1].health = 100;
-  airship.weapons[1].total_ammo = 500;
-  airship.weapons[1].cooldown_time = 0;
-  airship.weapons[1].current_mag_count = machineGun.mag_size;
-  airship.weapons[1].reload_timer = 0;
-  airship.weapons[1].reloading = 0;
-  airship.weapons[1].projectile = &machineGun_FMJ;
-  
   //projectiles defs
-  cannonProj_HE.mass = 200;
-  cannonProj_HE.damage = 15;
-  cannonProj_HE.ttl = 100; //frames at 50fps
-  cannonProj_HE.bob_index = 0;
-  cannonProj_HE.name = 0;
-  cannonProj_HE.type = 0;
+  createCannon_HE(&cannonProj_HE);
+  createCannon_AP(&cannonProj_AP);
+  createMG_FMJ(&machineGun_FMJ);
 
-  cannonProj_AP.mass = 200;
-  cannonProj_AP.damage = 20;
-  cannonProj_AP.ttl = 100;
-  cannonProj_AP.bob_index = 1;
-  cannonProj_AP.name = 1;
-  cannonProj_AP.type = 0;
-
-  machineGun_FMJ.mass = 5;
-  machineGun_FMJ.damage = 2;
-  machineGun_FMJ.ttl = 100;
-  machineGun_FMJ.bob_index = 2;
-  machineGun_FMJ.name = 2;
-  machineGun_FMJ.type = 1;
+  //create an airship
+  createLightAirship(&airship);
 
   //constant — this reuses ACE's own (already-correct) camera bounds:
   //These might be updated later to be fixed values if I standardise a mapsize.
@@ -543,9 +464,7 @@ void gameGsLoop(void) {
     
     //fire weapon
     fire_weapon(&airship,projectiles,&projectile_count,current_time,aimX,aimY);
-    for(BYTE i = 0; i < 4; i++){
     updateAmmoDisplay();
-    }
     //since projectile count is increased after weapon firing we need to select the previous array member.
     //since the increase always happens after a round is fired, no chance for a underflow
 
@@ -561,45 +480,38 @@ void gameGsLoop(void) {
 
   if(keyCheck(KEY_R)){
     reload_weapon(&airship.weapons[airship.active_weapon],current_time);
-    for(BYTE i = 0; i < 4; i++){
-    updateAmmoDisplay();
-    }
+    for(BYTE i = 0; i < 4; i++){ updateAmmoDisplay();}
     updateTotalAmmoDisplay();
   }
   //switch the ammo types demo
-  if(keyCheck(KEY_Q)){
-    weapon_inst *w = &airship.weapons[airship.active_weapon];
-    if(w->projectile == &cannonProj_HE){
-      w->projectile = &cannonProj_AP;
-    }
-    else{
-      w->projectile = &cannonProj_HE;
-    }
-    updateProjectileDisplay();
-    for(BYTE i = 0; i < 4; i++){
-    updateAmmoDisplay();
-    }
-    updateTotalAmmoDisplay();
-  }
+  //there is no checking done on types of proj/weapon this is known and will be fixed when the weapon systems have
+  //a second pass.
+  // if(keyCheck(KEY_Q)){
+  //   weapon_inst *w = &airship.weapons[airship.active_weapon];
+  //   if(w->projectile == &cannonProj_HE){
+  //     w->projectile = &cannonProj_AP;
+  //   }
+  //   else{
+  //     w->projectile = &cannonProj_HE;
+  //   }
+  //   updateProjectileDisplay();
+  //   for(BYTE i = 0; i < 4; i++){ updateAmmoDisplay();}
+  //   updateTotalAmmoDisplay();
+  // }
 
   //Swap the active weapon
-  //is this actually swapping the active projectile too? it does at first but if you change the proj it doesn't afterwards.
   if(keyCheck(KEY_1)){
     airship.active_weapon = 0;
     updateWeaponDisplay();
     updateProjectileDisplay();
-    for(BYTE i = 0; i < 4; i++){
-    updateAmmoDisplay();
-    }
+    for(BYTE i = 0; i < 4; i++){ updateAmmoDisplay();}
     updateTotalAmmoDisplay();
   }
   if(keyCheck(KEY_2)){
     airship.active_weapon = 1;
     updateWeaponDisplay();
     updateProjectileDisplay();
-    for(BYTE i = 0; i < 4; i++){
-    updateAmmoDisplay();
-    }
+    for(BYTE i = 0; i < 4; i++){ updateAmmoDisplay();}
     updateTotalAmmoDisplay();
   }
 
@@ -789,7 +701,7 @@ void updateProjectileDisplay(){
 
 void updateAmmoDisplay(){
   static UBYTE frameCounter = 0;
-  if(++frameCounter < 4) return;   // ~12-13Hz at 50fps - plenty readable
+  if(++frameCounter < 8) return;   // ~12-13Hz at 50fps - plenty readable
   frameCounter = 0;
 
   char newMag[15];

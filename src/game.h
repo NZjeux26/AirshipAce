@@ -7,9 +7,12 @@
 #include "atmosphere.h"
 
 //map size in tiles, 84x75 is 1344 tiles, at 16x16px per tile this is 1344*256 
+#define PLAYFIELD_HEIGHT (256-32) //32 for the top viewport height
+#define PLAYFIELD_WIDTH 320
 #define WIDTH 84
 #define HEIGHT 75
 #define MAX_WEAPONS 8 //max weapons per ship, this is a placeholder until I can figure out how to do dynamic memory allocation
+#define MAX_ENGINES 16
 #define MAX_PROJECTILES 64       //Max projectiles allowed on screen, massive number so it wont be tirggered
 #define NUM_DIRS 8
 #define NUM_AMMO_TYPES 3 //This sets how many projectile types there are. All proj artwork is in one long sheet, this says how many there are. Each type is 64px high
@@ -123,6 +126,7 @@ typedef struct airship_obj{//struct for player parameters
     fix16_t yvel_max;       //max y velocity  
     Vector2D pos;           //Position
     weapon_inst weapons[MAX_WEAPONS]; //array of weapon instances, the size of this array is determined by the max_weapons variable
+    engine_obj engine[8];
     UBYTE weapon_count;      //amount of weapons currently on the ship
     UBYTE team;            //type of ship, AI or player.
     UBYTE active_weapon;      //index of the currently active weapon
