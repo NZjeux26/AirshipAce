@@ -51,4 +51,9 @@ fix16_t cal_y_drag_force(Atmosphere *atmosphere, airship_obj airship);
 fix16_t cal_x_drag_force(Atmosphere *atmosphere, airship_obj airship);
 fix16_t cal_prop_area(engine_obj *engine);
 fix16_t cal_engine_thrust(engine_obj *engine, Atmosphere *atmosphere, fix16_t velocity);
+Vector2D vec2_add(Vector2D a, Vector2D b);
+Vector2D vec2_sub(Vector2D a, Vector2D b);
+Vector2D vec2_scale(Vector2D v, fix16_t s);
+Vector2D vec2_div(Vector2D v, fix16_t s);
+Vector2D vec2_clamp(Vector2D v, Vector2D max);
 #endif

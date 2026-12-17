@@ -124,9 +124,11 @@ typedef struct airship_obj{//struct for player parameters
     fix16_t yvel;           //y velocity
     fix16_t xvel_max;       //max x velocity
     fix16_t yvel_max;       //max y velocity  
+    Vector2D vel_max;
+    Vector2D vel;
     Vector2D pos;           //Position
     weapon_inst weapons[MAX_WEAPONS]; //array of weapon instances, the size of this array is determined by the max_weapons variable
-    engine_obj engine[8];
+    engine_obj engine[MAX_ENGINES]; //array of engine instances, the size of this array is determined by the max_engines variable
     UBYTE weapon_count;      //amount of weapons currently on the ship
     UBYTE team;            //type of ship, AI or player.
     UBYTE active_weapon;      //index of the currently active weapon

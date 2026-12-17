@@ -84,8 +84,10 @@ void createMG_FMJ(projectile_def *proj){
 
 void createLightAirship(airship_obj *airship){
     memset(airship, 0, sizeof(*airship));
-
+  
     airship->pos = createVector2D(px_to_m(F16(PLAYFIELD_WIDTH / 2)), F16(0));
+    airship->vel_max = createVector2D(F16(5.0),F16(5.0));
+    airship->vel = createVector2D(F16(0),F16(0));
     airship->bw = 16;
     airship->bh = 14;
     airship->length = F16(23.25);
@@ -102,6 +104,10 @@ void createLightAirship(airship_obj *airship){
     airship->team = 0; //player team
     airship->active_weapon = 0; //set the active weapon to the first weapon in the array
 
+    for (BYTE i = 0; i < airship->engines; i++) {
+        createSimpleEngine(&airship->engine[i]);
+    }
+    
     mountWeapon(&airship->weapons[0], &cannon,     &cannonProj_HE,   160);
     mountWeapon(&airship->weapons[1], &machineGun, &machineGun_FMJ,  500);
 }

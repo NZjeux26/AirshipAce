@@ -221,9 +221,7 @@ void gameGsCreate(void) {
   //Would the AI player need to be controlled using physics? 
   
   //could all the engines and projectiles also be moved to the armoury and created there, then just mounted to the ship in the game state?
-  //create the engines
-  createSimpleEngine(&engine);
-
+    createSimpleEngine(&engine); //create a simple engine for testing, this will be moved to the armoury later
   //create the weapons
   createCannon(&cannon);
   createMachineGun(&machineGun);
@@ -383,22 +381,26 @@ void gameGsLoop(void) {
   //calculate the buoycany force for this altitude
   fix16_t bforce = cal_buoyancy_force(&constants, atmosphere.denisty, airship.volume);
   fix16_t force_gravity = cal_gravity_force(&constants, airship.dryMass);
-  fix16_t y_drag = cal_y_drag_force(&atmosphere,airship);//need to confirm this 
-  fix16_t x_drag = cal_x_drag_force(&atmosphere,airship);
+
+  Vector2D lift = createVector2D(0,fix16_sub(bforce,force_gravity));
+  Vector2D drag = createVector2D(cal_x_drag_force(&atmosphere,airship),cal_y_drag_force(&atmosphere,airship));
 
   //calculate the engine thrust and the force from that on the X/Y axis 
-  engine.thrust = cal_engine_thrust(&engine,&atmosphere,airship.yvel);//python used yvel so doing it here for consistantcy 
-  fix16_t totalthurst = fix16_mul(engine.thrust, fix16_from_int(airship.engines));
-  fix16_t enginethrust_y = fix16_mul(totalthurst, fix16_div(fix16_from_int(throttle_y), fix16_from_int(100)));
-  fix16_t enginethrust_x = fix16_mul(totalthurst, fix16_div(fix16_from_int(throttle_x), fix16_from_int(100)));
+  fix16_t totalthurst = 0;
+  for (BYTE i = 0; i < airship.engines; i++) {
+    totalthurst = fix16_add(totalthurst, cal_engine_thrust(&airship.engine[i], &atmosphere, airship.vel.y));
+  }
+  Vector2D throttle = createVector2D(
+    fix16_div(fix16_from_int(throttle_x), fix16_from_int(100)),
+    fix16_div(fix16_from_int(throttle_y), fix16_from_int(100)));
+  
+  Vector2D thrust = vec2_scale(throttle,totalthurst);
   
   //calculate the netforce acting on the ship and the acceleration from that
-  fix16_t net_force_y = fix16_add(fix16_sub(fix16_sub(bforce,force_gravity),y_drag),enginethrust_y);//some of these fix16 sub/add might need replaced 
-  fix16_t net_force_x = fix16_sub(enginethrust_x,x_drag);
-  
+  Vector2D net_force = vec2_sub(vec2_add(lift,thrust),drag);
   //calculate the acceleration on the ship taking into account all the forces acting on it.
-  fix16_t acceleration_y = fix16_div(net_force_y, fix16_from_int(airship.dryMass));
-  fix16_t acceleration_x = fix16_div(net_force_x, fix16_from_int(airship.dryMass)); //mass will need to change to total once everything is added correctly
+  Vector2D acceleration = vec2_div(net_force,fix16_from_int(airship.dryMass));
+  //mass will need to change to total once everything is added correctly
   
   #if AIRSHIP_DEBUG
     // logWrite("LOG Engine Thrust: %d\n", fix16_to_int(totalthurst));
@@ -409,27 +411,20 @@ void gameGsLoop(void) {
   //sticking with Eular intergration 
   
   //add that acceleration to the velocity
-  airship.yvel = fix16_add(airship.yvel, fix16_mul(acceleration_y, testdt));//yvel now 22% off due to the yvel being off and thus the drag is higher than it should be.
-  airship.xvel = fix16_add(airship.xvel, fix16_mul(acceleration_x,testdt));
+  airship.vel = vec2_add(airship.vel,vec2_scale(acceleration,testdt));
   
   //Cap the max velocity in both X and Y the Airship can travel, both as a physics thing and as a safety thing.
-  fix16_t maxX = fix16_min(GAME_MAX_X_VEL, airship.xvel_max);
-  fix16_t maxY = fix16_min(GAME_MAX_Y_VEL,airship.yvel_max);
-  airship.yvel = fix16_clamp(airship.yvel, -maxY,maxY);
-  airship.xvel = fix16_clamp(airship.xvel, -maxX, maxX);
-  
+  airship.vel = vec2_clamp(airship.vel,airship.vel_max);
   /*** Update the positions based on the velocity ***/
   
   //add checks to make sure the ship doesn't go off screen, if it does then stop adding to the position.
-  airship.pos.y = fix16_add(airship.pos.y, fix16_mul(airship.yvel,testdt));
-  airship.pos.x = fix16_add(airship.pos.x,fix16_mul(airship.xvel,testdt));
+  airship.pos = vec2_add(airship.pos,vec2_scale(airship.vel,testdt));
 
   //clamp the position to make sure it doesn't go off screen
   airship.pos.y = fix16_clamp(airship.pos.y, fix16_from_int(0), g_maxPosY_m);
   airship.pos.x = fix16_clamp(airship.pos.x, fix16_from_int(0), g_maxPosX_m);
   
-  // //convert to screen.
-
+  //convert to screen.
   ypos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(airship.pos.y))); //Take the gPosMaxY which is the total Y length of the tilemap and sibtract from the so the airship starts at the bottom
   xpos = fix16_to_int(m_to_px(airship.pos.x));
 
@@ -571,6 +566,7 @@ void gameGsLoop(void) {
   bobEnd();
 
   //re-cal the atmosphere, force calculations
+  //you could maybe only do this once every X frames to reduce computational cost per frame
   update_temp(&atmosphere,&constants, airship.pos);
   update_pressure(&atmosphere,&constants, airship.pos);
   update_density(&atmosphere, &constants);
@@ -734,8 +730,8 @@ void updateVelocityDisplay() {
   char newX[12]; //local character buffers
   char newY[12];
   //convert the signed velocity values to strings with proper formatting
-  fix16_to_str(airship.xvel, newX, 2);
-  fix16_to_str(airship.yvel, newY, 2);
+  fix16_to_str(airship.vel.x, newX, 2);
+  fix16_to_str(airship.vel.y, newY, 2);
 
   //compare the new values with the previous ones and update the display if they have changed
   if(strcmp(newX, displaybufferX) != 0) {

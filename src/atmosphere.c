@@ -120,4 +120,25 @@ fix16_t cal_engine_thrust(engine_obj *engine, Atmosphere *atmosphere, fix16_t ve
 }
 
 
+Vector2D vec2_add(Vector2D a, Vector2D b) {
+  return createVector2D(fix16_add(a.x, b.x), fix16_add(a.y, b.y));
+}
+
+Vector2D vec2_sub(Vector2D a, Vector2D b) {
+  return createVector2D(fix16_sub(a.x, b.x), fix16_sub(a.y, b.y));
+}
+
+Vector2D vec2_scale(Vector2D v, fix16_t s) {
+  return createVector2D(fix16_mul(v.x, s), fix16_mul(v.y, s));
+}
+
+Vector2D vec2_div(Vector2D v, fix16_t s) {
+  return createVector2D(fix16_div(v.x, s), fix16_div(v.y, s));
+}
+
+Vector2D vec2_clamp(Vector2D v, Vector2D max) {
+  return createVector2D(fix16_clamp(v.x, -max.x, max.x),
+                        fix16_clamp(v.y, -max.y, max.y));
+}
+
     
