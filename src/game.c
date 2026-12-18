@@ -383,11 +383,11 @@ void gameGsLoop(void) {
   fix16_t force_gravity = cal_gravity_force(&constants, airship.dryMass);
 
   Vector2D lift = createVector2D(0,fix16_sub(bforce,force_gravity));
-  Vector2D drag = createVector2D(cal_x_drag_force(&atmosphere,airship),cal_y_drag_force(&atmosphere,airship));
-
+  Vector2D drag = cal_drag_force(&atmosphere,&airship);
+  
   //calculate the engine thrust and the force from that on the X/Y axis 
   fix16_t totalthurst = 0;
-  for (BYTE i = 0; i < airship.engines; i++) {
+  for (BYTE i = 0; i < airship.numEngines; i++) {
     totalthurst = fix16_add(totalthurst, cal_engine_thrust(&airship.engine[i], &atmosphere, airship.vel.y));
   }
   Vector2D throttle = createVector2D(
@@ -467,8 +467,7 @@ void gameGsLoop(void) {
     if(projectiles[projectile_count - 1].active > 0){
       Vector2D j = cal_recoil(&projectiles[projectile_count - 1]);
 
-      airship.xvel = fix16_add(airship.xvel, fix16_mul(j.x, airship.dryMass));
-      airship.yvel = fix16_add(airship.yvel, fix16_mul(j.y, airship.dryMass));
+      airship.vel = vec2_add(airship.vel,vec2_scale(j,airship.dryMass));
     }
  
   }

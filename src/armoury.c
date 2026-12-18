@@ -93,21 +93,20 @@ void createLightAirship(airship_obj *airship){
     airship->length = F16(23.25);
     airship->diameter = F16(3.05);
     airship->volume = calculate_volume(airship->length,airship->diameter);
-    airship->dryMass = 203;
-    airship->engines = 4;
+    airship->dryMass = 197;
+    airship->numEngines = 4;
     airship->cd = F16(0.029);
     airship->frontal_area = calculate_frontal_area(airship->diameter);
     airship->lateral_area = calculate_lateral_area(airship->length,airship->diameter);
-    airship->xvel_max = F16(10.0);
-    airship->yvel_max = F16(10.0);
     airship->weapon_count = 1;
     airship->team = 0; //player team
     airship->active_weapon = 0; //set the active weapon to the first weapon in the array
 
-    for (BYTE i = 0; i < airship->engines; i++) {
+    for (BYTE i = 0; i < airship->numEngines; i++) {
         createSimpleEngine(&airship->engine[i]);
     }
-    
+    airship->dryMass = airship->dryMass + airship->engine[0].mass * airship->numEngines;
+
     mountWeapon(&airship->weapons[0], &cannon,     &cannonProj_HE,   160);
     mountWeapon(&airship->weapons[1], &machineGun, &machineGun_FMJ,  500);
 }

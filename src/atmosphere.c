@@ -87,24 +87,17 @@ fix16_t calculate_lateral_area(fix16_t length, fix16_t diameter){
     return lateral_area;
 }
 //return (density / 2) * self.yval**2 * self.cd * self.lateral_area
-fix16_t cal_y_drag_force(Atmosphere *atmosphere, airship_obj airship){
+Vector2D cal_drag_force(Atmosphere *atmosphere, airship_obj *airship){
     fix16_t halfden = fix16_div(atmosphere->denisty, fix16_from_int(2));
-    fix16_t yvalsq = fix16_sq(airship.yvel);
-    fix16_t ydrag = fix16_mul(fix16_mul(halfden,yvalsq),fix16_mul(airship.cd, airship.lateral_area));
-    if(airship.yvel < 0) {
-        ydrag = -ydrag; // drag must oppose current motion, not just always pull down
-    }
-    return ydrag;
+    
+    fix16_t ydrag = fix16_mul(fix16_mul(halfden,fix16_sq(airship->vel.y)),fix16_mul(airship->cd, airship->lateral_area));
+    fix16_t xdrag = fix16_mul(fix16_mul(halfden,fix16_sq(airship->vel.x)),fix16_mul(airship->cd, airship->frontal_area));
+    if(airship->vel.x < 0) xdrag = -xdrag;
+    if(airship->vel.y < 0) ydrag = -ydrag;
+
+    return createVector2D(xdrag,ydrag);
 }
-fix16_t cal_x_drag_force(Atmosphere *atmosphere, airship_obj airship){
-    fix16_t halfden = fix16_div(atmosphere->denisty, fix16_from_int(2));
-    fix16_t xvalsq = fix16_sq(airship.xvel);
-    fix16_t xdrag = fix16_mul(fix16_mul(halfden,xvalsq),fix16_mul(airship.cd, airship.frontal_area));
-    if(airship.xvel < 0) {
-        xdrag = -xdrag; // drag must oppose current motion, not just always pull down
-    }
-    return xdrag;
-}
+
 //returns the swept area of the propeller.  self.prop_area = math.pi * (prop_diameter / 2) **2
 fix16_t cal_prop_area(engine_obj *engine){
     fix16_t prop_radius = fix16_div(engine->prop_diameter, fix16_from_int(2));
@@ -139,6 +132,9 @@ Vector2D vec2_div(Vector2D v, fix16_t s) {
 Vector2D vec2_clamp(Vector2D v, Vector2D max) {
   return createVector2D(fix16_clamp(v.x, -max.x, max.x),
                         fix16_clamp(v.y, -max.y, max.y));
+}
+Vector2D vec2_from_angle(fix16_t angle) {
+  return createVector2D(fix16_cos(angle), fix16_sin(angle));
 }
 
     

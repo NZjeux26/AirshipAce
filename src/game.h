@@ -70,7 +70,7 @@ typedef struct {
 
 typedef struct {
     Vector2D pos;           //Position
-    fix16_t xvel, yvel;
+    Vector2D vel;
 
     ULONG fired_time; //time the projectile was fired, used for calculating TTL
 
@@ -118,12 +118,8 @@ typedef struct airship_obj{//struct for player parameters
     short crew;             //amount of crew
     short crewMass;         //amount of crew in tons
     short weaponMass;       //mass of th weapon loadout
-    short engines;          //amount of engines
+    short numEngines;          //amount of engines
     short health;           //health
-    fix16_t xvel;           //x velocity **these should be updated to Vector2D for simplicity.
-    fix16_t yvel;           //y velocity
-    fix16_t xvel_max;       //max x velocity
-    fix16_t yvel_max;       //max y velocity  
     Vector2D vel_max;
     Vector2D vel;
     Vector2D pos;           //Position

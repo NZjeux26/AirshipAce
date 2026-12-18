@@ -10,10 +10,7 @@
 */
 
 Vector2D cal_recoil(projectile_inst *projectile){
-    Vector2D i;
-    i.x = -fix16_mul(projectile->def->mass,projectile->xvel);
-    i.y = -fix16_mul(projectile->def->mass,projectile->yvel);
-    return i;
+    return vec2_scale(projectile->vel,-projectile->def->mass);
 }
 
 static inline UBYTE projectile_out_of_world(const projectile_inst *p)
@@ -51,8 +48,8 @@ UBYTE fire_weapon(airship_obj *airship, projectile_inst projectiles[],short *pro
     new_proj->pos = airship->pos; //set the position of the projectile to the airship's position
     new_proj->angle = angle_to_mouse; //set the angle of the projectile based on the angle to the mouse cursor, In radians. Passed to recoil function.
     //set the x y velocity of the projectile based on the weapon's ship velocity + muzzle velocity and angle
-    new_proj->xvel = fix16_mul(fix16_add(airship->xvel, weapon->def->muzzle_vel), fix16_cos(angle_to_mouse));
-    new_proj->yvel = fix16_mul(fix16_add(airship->yvel, weapon->def->muzzle_vel), fix16_sin(angle_to_mouse)); 
+    Vector2D dir = vec2_from_angle(angle_to_mouse);
+    new_proj->vel = vec2_add(new_proj->vel,vec2_scale(dir,weapon->def->muzzle_vel));
     new_proj->fired_time = current_time; //set the time the projectile was fired
 
     (*projectile_count)++; //increment the count of projectiles
@@ -81,8 +78,7 @@ void update_projectiles(projectile_inst projectiles[],short projectile_count, UL
             continue;  //maybe to to inactive ? //how to decrease compare cost.
         } 
         // Update position
-        projectiles[i].pos.x = fix16_add(projectiles[i].pos.x,fix16_mul(projectiles[i].xvel,dt));
-        projectiles[i].pos.y = fix16_add(projectiles[i].pos.y,fix16_mul(projectiles[i].yvel,dt));
+        projectiles[i].pos = vec2_add(projectiles[i].pos,vec2_scale(projectiles[i].vel,dt));
         // Check if the projectile is out of world bounds and deactivate it if so
         if(projectile_out_of_world(&projectiles[i])) {
            // logWrite("Projectile %i deactivated for bounds\n", i);
