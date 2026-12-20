@@ -20,8 +20,7 @@ void createSimpleEngine(engine_obj *engine){
     engine->mass = 2;
     engine->fuel_flow = F16(0.719);
     engine->prop_diameter = F16(2.032);
-    engine->fuel_flow = F16(0.83);
-    engine->fuel_flow = F16(0);
+    engine->prop_efficiency = F16(0.83);
     engine->ve = F16(3.5);
     engine->prop_area = cal_prop_area(engine);
     engine->thrust = F16(0); //initial value for thrust, it's calculated each frame along with everything else.
