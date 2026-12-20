@@ -1,0 +1,142 @@
+#include "atmosphere.h"
+#include "weapons.h"
+#include "game.h"
+#include <fixmath/fix16.h>
+
+/*
+    Calculates the 2D recoil impulse vector 
+    in the opposite direction of fire using the current projectiles mass and velocity
+    Since the projectile already has it's angles computed then the angles are not needed here like in the python.
+*/
+
+Vector2D cal_recoil(projectile_inst *projectile){
+    return vec2_scale(projectile->vel,-projectile->def->mass);
+}
+
+static inline UBYTE projectile_out_of_world(const projectile_inst *p)
+{
+    return ((ULONG)p->pos.x > (ULONG)g_maxPosX_m ||
+            (ULONG)p->pos.y > (ULONG)g_maxPosY_m);
+}
+
+//array of instances of projectiles, new projectile instances will be added, then in the update projectiles function loop through the array.
+UBYTE fire_weapon(airship_obj *airship, projectile_inst projectiles[],short *projectile_count, ULONG current_time, short mouseX, short mouseY){
+   
+    //get the active weapon instance from the airship's weapons array
+    weapon_inst *weapon = &airship->weapons[airship->active_weapon];
+    
+    //check if the weapon is reloading or has no ammo, if so return without firing
+    if(weapon->reloading || weapon->current_mag_count <= 0) return 0;
+    if(*projectile_count >= MAX_PROJECTILES) return 0; //check if the projectile array is full
+    if(timerGetDelta(weapon->last_fire_time, current_time) < weapon->def->fire_interval) return 0; //check if the weapon is ready to fire based on its fire interval
+    
+    //calculate the angle to the mouse cursor from the airship's position
+    //convert from world space to screen space
+    fix16_t dx = fix16_sub(fix16_from_int(mouseX), m_to_px(airship->pos.x));
+    fix16_t dy = fix16_sub(fix16_sub(g_maxPosY, fix16_from_int(mouseY)),m_to_px(airship->pos.y));
+
+    //calculate the angle.
+    fix16_t angle_to_mouse = fix16_atan2(dy,dx);
+
+    //create a new projectile instance
+    projectile_inst *new_proj = &projectiles[*projectile_count]; //get the next available projectile instance in the array
+    memset(new_proj, 0, sizeof(*new_proj)); //clear the memory of the new projectile instance
+
+    new_proj->def = weapon->projectile; //set the projectile definition to the weapon's projectile definition
+    new_proj->active = 1; //set the projectile as active
+    new_proj->owner = airship->team; //set the owner of the projectile to the airship's team
+    new_proj->pos = airship->pos; //set the position of the projectile to the airship's position
+    new_proj->angle = angle_to_mouse; //set the angle of the projectile based on the angle to the mouse cursor, In radians. Passed to recoil function.
+    //set the x y velocity of the projectile based on the weapon's ship velocity + muzzle velocity and angle
+    Vector2D dir = vec2_from_angle(angle_to_mouse);
+    new_proj->vel = vec2_add(new_proj->vel,vec2_scale(dir,weapon->def->muzzle_vel));
+    new_proj->fired_time = current_time; //set the time the projectile was fired
+
+    (*projectile_count)++; //increment the count of projectiles
+
+    // logWrite("aim: dx=%ld dy=%ld ang=%ld | xv=%ld yv=%ld | pos=%ld,%ld\n",
+    //      (long)dx, (long)dy, (long)angle_to_mouse,
+    //      (long)new_proj->xvel, (long)new_proj->yvel,
+    //      (long)new_proj->pos.x, (long)new_proj->pos.y);
+
+    weapon->current_mag_count--; //decrement the current magazine count of the weapon
+    weapon->last_fire_time = current_time; //update the last fire time of the weapon
+    return 1; //return success
+}
+/*
+    go through the projectile list array and update all active projectiles
+    doesn't account for drag on the projectiles but it's so little as to not matter
+*/
+void update_projectiles(projectile_inst projectiles[],short projectile_count, ULONG current_time,fix16_t dt){
+ 
+   for(short i = 0; i < projectile_count; i++){
+        if(projectiles[i].active < 1) continue; //if not active, continue
+        // Check TTL based on fired_time and current_time
+        if(current_time - projectiles[i].fired_time > projectiles[i].def->ttl){
+            //logWrite("Projectile %i deactivated for TTL\n", i);
+            projectiles[i].active = 0; // Deactivate if dead ttl
+            continue;  //maybe to to inactive ? //how to decrease compare cost.
+        } 
+        // Update position
+        projectiles[i].pos = vec2_add(projectiles[i].pos,vec2_scale(projectiles[i].vel,dt));
+        // Check if the projectile is out of world bounds and deactivate it if so
+        if(projectile_out_of_world(&projectiles[i])) {
+           // logWrite("Projectile %i deactivated for bounds\n", i);
+            projectiles[i].active = 0; // Deactivate if out of world bounds
+        }
+        //logWrite("Projectile %i X %i Y %i Xvel %i\n",projectile_count,fix16_to_int(projectiles[i].pos.x), fix16_to_int(projectiles[i].pos.y),fix16_to_int(projectiles[i].xvel));
+   }
+}
+
+/*
+    reloads the weapon if it is not already reloading, and if the magazine is not full and there is ammo left.
+    Sets the reload timer based on the current time and the weapon's reload time.
+    If the total ammo is greater than the magazine size, it fills the magazine and subtracts from the total ammo.
+    If the total ammo is less than the magazine size, it fills the magazine with the remaining ammo and sets the total ammo to 0.
+*/
+void reload_weapon(weapon_inst *weapon, ULONG current_time){
+   
+    if(weapon->current_mag_count >= weapon->def->mag_size) return; //if magazine is full, return
+    if(weapon->total_ammo <= 0) return; //if no ammo left, return
+
+    if(!weapon->reloading){
+        logWrite("LOG Weapon reloading\n");
+        weapon->reloading = 1; //set the weapon as reloading
+        weapon->reload_timer = current_time; 
+    }
+    //check if the reload timer has finished, if not return
+    if(timerGetDelta(weapon->reload_timer, current_time) < weapon->def->reload_time){
+        //logWrite("LOG Weapon Reloading, time left: %d\n", weapon->def->reload_time - timerGetDelta(weapon->reload_timer, current_time));
+        return; //if the reload timer is less than the reload time, return
+    } else {
+        //if the total_ammo > the mag_size, then we can just fill the magazine and subtract from total_ammo
+        if(weapon->total_ammo >= weapon->def->mag_size){
+            short remainder = weapon->def->mag_size - weapon->current_mag_count;
+            weapon->current_mag_count = weapon->def->mag_size; //fill the magazine
+            weapon->total_ammo -= remainder; //subtract from total ammo
+        } else {
+            //if the total_ammo < the mag_size, then we can just fill the magazine with the remaining ammo and set total_ammo to 0
+            weapon->current_mag_count = weapon->total_ammo; //fill the magazine with remaining ammo
+            weapon->total_ammo = 0; //set total ammo to 0
+        }   
+        weapon->reloading = 0; //signal the weapon is no longer reloading.
+    }
+}
+
+/*
+    resets all projectile instances in the array to their default state.
+*/
+void reset_projectiles(projectile_inst projectiles[]){
+    for(short i = 0; i < MAX_PROJECTILES; i++){
+        memset(&projectiles[i], 0, sizeof(projectiles[i])); //clear the memory of the projectile instance
+    }
+}
+
+/* radians (atan2 convention: anticlockwise from right) -> frame on a
+   sheet that starts facing up and runs clockwise: 000, 045, 090, ... */
+UBYTE angle_to_frame(fix16_t angle_rad)
+{
+    fix16_t s = fix16_add(fix16_mul(angle_rad, STEPS_PER_RAD), F16(0.5));
+    WORD step = (WORD)(s >> 16);               /* nearest 45-degree step */
+    return (UBYTE)((2 - step) & (NUM_DIRS - 1));
+}

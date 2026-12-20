@@ -1,6 +1,8 @@
 #include "game.h"
 #include "atmosphere.h"
 #include "states.h"
+#include "weapons.h"
+#include "armoury.h"
 #include <ace/managers/key.h>
 #include <ace/managers/game.h>
 #include <ace/managers/system.h>
@@ -10,6 +12,7 @@
 #include <ace/managers/state.h>
 #include <ace/managers/rand.h>
 #include <ace/managers/sprite.h>
+#include <ace/managers/mouse.h>
 #include <ace/managers/bob.h>
 #include <ace/utils/file.h>
 #include <ace/utils/font.h>
@@ -19,19 +22,35 @@
 
 #define false 0
 #define true 1
-#define SCORE_COLOR 1
-#define WALL_HEIGHT 1
-#define WALL_COLOR 1
-#define PADDLE_SPEED 2
-#define MAXPIPES 4
-#define MAXBIRDS 5
-#define BIRD_BG_BUFFER_WIDTH 32//CEIL_TO_FACTOR(16,16)
-//-------------------------------------------------------------- NEW STUFF START
-//AMiga Pal 320x256
-#define PLAYFIELD_HEIGHT (256-32) //32 for the top viewport height
-#define PLAYFIELD_WIDTH (320)
-#define FRAME_SEC 20
 
+//Defines Setup for the game, including the playfield size, camera margins, and other constants.
+#define ATMOSPHERE_DEBUG 0
+#define AIRSHIP_DEBUG 0
+#define CAMERA_MARGIN_X 140       // Tunable follow behavior - how close to the edge before camera engages
+#define CAMERA_MARGIN_Y 30
+#define FRAME_SEC 20
+#define CURSOR_SPRITE_CHANNEL 5
+#define GAME_MAX_X_VEL F16(20)
+#define GAME_MAX_Y_VEL F16(20)
+#define TILE_SIZE_PX (1 << 4)     // matches TAG_TILEBUFFER_TILE_SHIFT
+#define PX_PER_M 10               //Sets the scale of how many pixels per m
+#define PROJ_W 16
+#define PROJ_H 8
+
+//put these here instead of the header since it's doing stupid shit with multi calls and thinks it's being decleared in multiple files
+//cannot be larger than 11 chars due to buffer restriction
+char *weapon_names[] = {
+    "cannon",
+    "machine gun",
+};
+
+char *projectile_names[] = {
+    "cannon HE",
+    "cannon AP",
+    "MG FMJ"
+};
+
+//Viewports and Tile manager
 static tView *s_pView; // View containing all the viewports
 static tVPort *s_pVpScore; // Viewport for score
 static tSimpleBufferManager *s_pScoreBuffer;
@@ -39,169 +58,304 @@ static tVPort *s_pVpMain; // Viewport for playfield
 static tTileBufferManager *s_pMainBuffer;
 static tRandManager *s_pRandManager;
 
-//static tBitMap *pBmBackground;
+// artwork
 static tBitMap *s_pBmTestMask;
 static tBitMap *s_pBmShipTest;
 static tBitMap *s_pBmShipTest_Mask;
 static tBitMap *s_pTiles;
+static tBitMap *s_pBmCannon_Proj;
+static tBitMap *s_pBmCannon_Proj_Mask;
 
+//UI Display, Font, Text etc
 tFont *fallfontsmall; //global for font
-tTextBitMap *throttleXtbitmap;//global for throttle information
-tTextBitMap *throttleYtbitmap;
+tTextBitMap *UIThrottleXBitmap;//global for throttle information
+tTextBitMap *UIThrottleYBitmap;
+tTextBitMap *UIVelocityXBitmap;
+tTextBitMap *UIVelocityYBitmap;
+tTextBitMap *UIPositionXBitmap;
+tTextBitMap *UIPositionYBitmap;
+tTextBitMap *UIWeaponDisplayBitmap;
+tTextBitMap *UIAmmoTypeDisplayBitmap;
+tTextBitMap *UIAmmoCountDisplayBitmap;
+tTextBitMap *UITotalAmmoDisplayBitmap;
+
+char displaybufferX[20];
+char displaybufferY[20];
+char ammobuffer[20];
 tCameraManager *pCamera;
 
+//bobs
 tBob shipBob;
-//game vars
-char throttleXbuffer[20];
-char throttleYbuffer[20];
+tBob cannonProjBob;
+tBob s_sBobProjectiles[MAX_PROJECTILES]; //array holding all projectiles visual values, must be kept in sync with logical
 
-int gSCORE = 0;
-int g_highScore = 0; //needs to be assigned prior to initialization
-int y_pos = 0;
-short ypos = 0;
-short xpos = 0;
-UBYTE increase_throttle_y = false;
-UBYTE increase_throttle_x = false;
+static tBitMap *pBmMouseCursorSrc;
+static tBitMap *pBmMouseCursorData;
+static tSprite *pSMouseCursor;
+
+static UBYTE *s_pProjFrameAddr[PROJ_FRAMES];
+static UBYTE *s_pProjMaskAddr[PROJ_FRAMES];
+
+short mouseX = 0;
+short mouseY = 0;
+short projectile_count = 0;
+
+//game vars
+UWORD ypos = 0;
+UWORD xpos = 0;
+UWORD pXpos = 0; //screen pos for the projectiles
+UWORD pYpos = 0;
+
+BYTE increase_throttle_y = false;
+BYTE increase_throttle_x = false;
 short throttle_y = 0;
 short throttle_x = 0;
+fix16_t g_maxPosY;
+fix16_t g_maxPosX;
+fix16_t g_maxPosX_m;
+fix16_t g_maxPosY_m;
 
 ULONG startTime = 0;
 ULONG frame_delay = 0;
 ULONG last_frame = 0;
-UBYTE g_scored = false;
 fix16_t testdt = 0;
 
 airship_obj airship;  //this is just a testing version, in a full version of the game i'd have these named correctly with ship types etc...
 engine_obj engine;
+weapon_def cannon;
+weapon_def machineGun;
+projectile_def cannonProj_HE;
+projectile_def cannonProj_AP;
+projectile_def machineGun_FMJ;
+projectile_inst projectiles[MAX_PROJECTILES]; // array holding all the projectiles logical values
 Atmosphere atmosphere;
 Constants constants;
 
 void gameGsCreate(void) {
-  tRayPos sRayPos = getRayPos();
+  //tRayPos sRayPos = getRayPos();
 
-  s_pRandManager = randCreate(1+(sRayPos.bfPosY << 8), 1 + sRayPos.bfPosX);
+  //s_pRandManager = randCreate(1+(sRayPos.bfPosY << 8), 1 + sRayPos.bfPosX);
 
-  s_pView = viewCreate(0,TAG_VIEW_GLOBAL_PALETTE, 1,TAG_END);
-  
-  // Viewport for score bar - on top of screen
-  s_pVpScore = vPortCreate(0,
-    TAG_VPORT_VIEW, s_pView,
-    TAG_VPORT_BPP, 5,
-    TAG_VPORT_HEIGHT, 32,
-  TAG_END);
-  s_pScoreBuffer = simpleBufferCreate(0,
-    TAG_SIMPLEBUFFER_VPORT, s_pVpScore,
-    TAG_SIMPLEBUFFER_BITMAP_FLAGS, BMF_CLEAR,
-  TAG_END);
+  s_pView = viewCreate(0,TAG_VIEW_USES_AGA, 1,TAG_END); // Important thing here, you can set different palettes for the different viewports.
 
-  // Now let's do the same for main playfield
+  //The order of the viewport creation is important, the height starts from the 0 line, then the next viewport is created below it, and so on. So the order of creation is important.
   s_pVpMain = vPortCreate(0,
-    TAG_VPORT_VIEW, s_pView,
-    TAG_VPORT_BPP, 5,
+  TAG_VPORT_VIEW, s_pView,
+  TAG_VPORT_USES_AGA,1,
+  TAG_VPORT_BPP, 5,
+  TAG_VPORT_HEIGHT, PLAYFIELD_HEIGHT, //playfield height put here since I want to leave space for the score in the view
+  TAG_END);
+
+  //Viewport for score bar, now turned into the game UI at the bottom
+  s_pVpScore = vPortCreate(0,
+  TAG_VPORT_VIEW, s_pView,
+  TAG_VPORT_BPP, 5,
+  TAG_VPORT_HEIGHT, 32, //Set the height to be 32 px high
   TAG_END);
 
   s_pTiles = bitmapCreateFromPath("data/tilestest2.bm", 0);
+  
   s_pMainBuffer = tileBufferCreate(0,
-    TAG_TILEBUFFER_VPORT, s_pVpMain,
-    TAG_TILEBUFFER_BITMAP_FLAGS, BMF_CLEAR | BMF_INTERLEAVED,
-    TAG_TILEBUFFER_BOUND_TILE_X, WIDTH,
-    TAG_TILEBUFFER_BOUND_TILE_Y, HEIGHT,
-    TAG_TILEBUFFER_IS_DBLBUF, 1,
-    TAG_TILEBUFFER_TILE_SHIFT, 4,
-    TAG_TILEBUFFER_REDRAW_QUEUE_LENGTH, 100,
-    TAG_TILEBUFFER_TILESET, s_pTiles,
-    TAG_END);
+  TAG_TILEBUFFER_VPORT, s_pVpMain,
+  TAG_TILEBUFFER_BITMAP_FLAGS, BMF_CLEAR | BMF_INTERLEAVED,
+  TAG_TILEBUFFER_BOUND_TILE_X, WIDTH, //map size in tiles, 84x16 is 1328px
+  TAG_TILEBUFFER_BOUND_TILE_Y, HEIGHT, //map size in tiles, 84x16 is 1200px
+  TAG_TILEBUFFER_IS_DBLBUF, 1, //double buffering
+  TAG_TILEBUFFER_TILE_SHIFT, 4, //size of the tile in bitshift, 4 for 16px tiles, 5 for 32px tiles, etc
+  TAG_TILEBUFFER_REDRAW_QUEUE_LENGTH, 100, //cursor between handling fast scrolling and redrawing tiles
+  TAG_TILEBUFFER_TILESET, s_pTiles,
+  TAG_END);
 
-  paletteLoadFromPath("data/menupal.plt", s_pVpScore->pPalette, 32); //replaces palette
-  drawBackgroundTiles(tile_data); //build background tiles
+  s_pScoreBuffer = simpleBufferCreate(0,
+  TAG_SIMPLEBUFFER_VPORT, s_pVpScore,
+  TAG_SIMPLEBUFFER_BITMAP_FLAGS, BMF_CLEAR,
+  TAG_END);
+
+  //For a global palette you need to load the palette into the first viewport.
+  paletteLoadFromPath("data/menupal.plt", s_pVpMain->pPalette, 32); 
+  drawBackgroundTiles(tile_data); //build background tiles from the tile_data array in tilemap_array.c
+
+  //create the camera manager and set the position to the starting position of the ship.
   pCamera = s_pMainBuffer->pCamera;
   pCamera->uPos.uwX = xpos;
   pCamera->uPos.uwY = ypos;
-  // Draw line separating score VPort and main VPort, leave one line blank after it
-  blitLine(
-    s_pScoreBuffer->pBack,
-    0, s_pVpScore->uwHeight - 2,
-    s_pVpScore->uwWidth - 1, s_pVpScore->uwHeight - 2,
-    26, 0xFFFF, 0 // Try patterns 0xAAAA, 0xEEEE, etc.
-  );
 
-  throttle_x = 9999;
-  throttle_y = 9999;
+  fallfontsmall = fontCreateFromPath("data/airshipFont.fnt");//create font
 
-  fallfontsmall = fontCreateFromPath("data/myacefont.fnt");//create font
+  //Build Fixed UI
+  tTextBitMap *UIThrottleXStatic = fontCreateTextBitMapFromStr(fallfontsmall, "TX ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleXStatic, 0,10, 30, FONT_COOKIE);
 
-  tTextBitMap *highscorebitmap = fontCreateTextBitMapFromStr(fallfontsmall, "Throttle X ");
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, highscorebitmap, 0,10, 8, FONT_COOKIE);
-
-  tTextBitMap *textbitmap = fontCreateTextBitMapFromStr(fallfontsmall, "Throttle Y ");
-  fontDrawTextBitMap(s_pScoreBuffer->pBack, textbitmap, 0,20, 8, FONT_COOKIE);
+  tTextBitMap *UIThrottleYStatic = fontCreateTextBitMapFromStr(fallfontsmall, "TY ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleYStatic, 0,20, 30, FONT_COOKIE);
   
+  tTextBitMap *UIVelocityXStatic = fontCreateTextBitMapFromStr(fallfontsmall, "VX ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityXStatic, 35,10, 30, FONT_COOKIE);
+
+  tTextBitMap *UIVelocityYStatic = fontCreateTextBitMapFromStr(fallfontsmall, "VY ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYStatic, 35,20, 30, FONT_COOKIE);
+
+  tTextBitMap *UIPositionXStatic = fontCreateTextBitMapFromStr(fallfontsmall, "PX ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIPositionXStatic, 80,10, 30, FONT_COOKIE);  
+
+  tTextBitMap *UIPositionYStatic = fontCreateTextBitMapFromStr(fallfontsmall, "PY ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIPositionYStatic, 80,20, 30, FONT_COOKIE);
+
+  tTextBitMap *UIWeaponDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall,"WEP ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIWeaponDisplayStatic, 130,10, 30, FONT_COOKIE);
+
+  tTextBitMap *UIAmmoTypeDisplayStatic = fontCreateTextBitMapFromStr(fallfontsmall,"PROJ ");
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIAmmoTypeDisplayStatic, 130,20, 30, FONT_COOKIE);
+
   //create the atmosphere
   constants = constants_init(); //setup the constants
   create_atmosphere(&atmosphere,&constants); //create the three parameters with the sealevel constants
-  logWrite("Temp1: %d\n", fix16_to_int(atmosphere.temperature));
-  logWrite("Pressure1: %d\n", fix16_to_int(atmosphere.pressure));
-  logWrite("Density1: %d\n", fix16_to_int(atmosphere.denisty));
-  
-  //create the airship
-  airship.pos = createVector2D(F16(PLAYFIELD_WIDTH / 2), F16(0));
-  airship.bw = 16;
-  airship.bh = 14;
-  airship.length = F16(23.25);
-  airship.diameter = F16(3.05);
-  airship.volume = calculate_volume(airship.length,airship.diameter);
-  airship.dryMass = 202;
-  airship.engines = 4;
-  airship.cd = F16(0.029);
-  airship.frontal_area = calculate_frontal_area(airship.diameter);
-  airship.lateral_area = calculate_lateral_area(airship.length,airship.diameter);
 
-  // logWrite("Airship Volume: %d\n",fix16_to_int(airship.volume));
-  // logWrite("Airship frontal: %d\n",fix16_to_int(airship.frontal_area));
-  // logWrite("Airship lateral: %d\n",fix16_to_int(airship.lateral_area));
-  //create the engine
-  engine.mass = 2;
-  engine.fuel_flow = F16(0.719);
-  engine.prop_diameter = F16(2.032);
-  engine.prop_efficiency = F16(0.83);
-  engine.thrust = F16(0);
-  engine.ve = F16(3.5);
-  engine.prop_area = cal_prop_area(&engine);
-  engine.thrust = F16(0); //initial value for thrust, it's calculated each frame along with everything else.
+  #if ATMOSPHERE_DEBUG
+    logWrite("LOG Temp1: %d\n", fix16_to_int(atmosphere.temperature));
+    logWrite("LOG Pressure1: %d\n", fix16_to_int(atmosphere.pressure));
+    logWrite("LOG Density1: %d\n", fix16_to_int(atmosphere.denisty));
+  #endif
+
+  //When doing this in a live game maybe it needs a little thing so who is enemey and player is set after
+  //Would the AI player need to be controlled using physics? 
+  
+  //could all the engines and projectiles also be moved to the armoury and created there, then just mounted to the ship in the game state?
+    createSimpleEngine(&engine); //create a simple engine for testing, this will be moved to the armoury later
+  //create the weapons
+  createCannon(&cannon);
+  createMachineGun(&machineGun);
+
+  //projectiles defs
+  createCannon_HE(&cannonProj_HE);
+  createCannon_AP(&cannonProj_AP);
+  createMG_FMJ(&machineGun_FMJ);
+
+  //create an airship
+  createLightAirship(&airship);
+
+  //constant — this reuses ACE's own (already-correct) camera bounds:
+  //These might be updated later to be fixed values if I standardise a mapsize.
+  UWORD uwWorldPixelWidth  = pCamera->uMaxPos.uwX + s_pVpMain->uwWidth; 
+  UWORD uwWorldPixelHeight = pCamera->uMaxPos.uwY + s_pVpMain->uwHeight;
+  
+  //set the max position for the camera to follow the ship.
+  g_maxPosX = fix16_from_int(uwWorldPixelWidth - airship.bw);
+  g_maxPosY = fix16_from_int(uwWorldPixelHeight);
+  g_maxPosX_m = fix16_div(g_maxPosX, fix16_from_int(PX_PER_M));
+  g_maxPosY_m = fix16_div(g_maxPosY, fix16_from_int(PX_PER_M));
+  
+  logWrite("LOG MaxPosY: %d\n", fix16_to_int(g_maxPosY));
+  logWrite("LOG MaxPosX: %d\n", fix16_to_int(g_maxPosX));
+
+  #if AIRSHIP_DEBUG
+  logWrite("LOG Airship Volume: %d\n",fix16_to_int(airship.volume));
+  logWrite("LOG Airship frontal: %d\n",fix16_to_int(airship.frontal_area));
+  logWrite("LOG Airship lateral: %d\n",fix16_to_int(airship.lateral_area));
+  #endif
 
   //bitmap masks for keep background under the bitmap
   s_pBmTestMask  = bitmapCreate(airship.bw,airship.bh,5,0); //explictyly using 16 
+  
   //Bitmap rect test for double buffering to try fix flickering issues
   s_pBmShipTest = bitmapCreateFromPath("data/testrect.bm",0);
   s_pBmShipTest_Mask = bitmapCreateFromPath("data/testrect_mask.bm",0);
 
+  //projectile bitmap and mask
+  s_pBmCannon_Proj = bitmapCreateFromPath("data/proj_sheet.bm",0);
+  s_pBmCannon_Proj_Mask = bitmapCreateFromPath("data/proj_sheet_mask.bm",0);
+
+  //for each frame, calculate the starting address
+  for (UBYTE i = 0; i < PROJ_FRAMES; ++i) {
+    s_pProjFrameAddr[i] = bobCalcFrameAddress(s_pBmCannon_Proj,      i * PROJ_H);
+    s_pProjMaskAddr[i]  = bobCalcFrameAddress(s_pBmCannon_Proj_Mask, i * PROJ_H);
+}
+
   bobManagerCreate(s_pMainBuffer->pScroll->pFront, s_pMainBuffer->pScroll->pBack, s_pMainBuffer->pScroll->uwBmAvailHeight); //32 is a random number choosen
+  
   bobInit(&shipBob, 
   airship.bw, airship.bh, 1,
   bobCalcFrameAddress(s_pBmShipTest,0),bobCalcFrameAddress(s_pBmShipTest_Mask,0),
   xpos,ypos); //I *think* this is correct
 
+  /*
+    for each projectile up to MAX set the frame address to the first frame in the list.
+  */
+  for(short i = 0; i < MAX_PROJECTILES; i++){
+    bobInit(&s_sBobProjectiles[i],
+    PROJ_W, PROJ_H, 1,
+    s_pProjFrameAddr[0], s_pProjMaskAddr[0],
+    pXpos,pYpos); 
+  }
+
   bobReallocateBuffers();
 
-  throttleXtbitmap = fontCreateTextBitMapFromStr(fallfontsmall, throttleXbuffer); 
-  throttleYtbitmap = fontCreateTextBitMapFromStr(fallfontsmall, throttleXbuffer);
+  //setup the sprite manager and enable the sprite DMA bit
+  spriteManagerCreate(s_pView, 0, NULL);
+  systemSetDmaBit(DMAB_SPRITE, 1);
+
+  //create the mouse cursor
+  pBmMouseCursorSrc = bitmapCreateFromPath("data/cursor.bm", 0);
+  pBmMouseCursorData = bitmapCreate(16,16,2,BMF_INTERLEAVED | BMF_CLEAR);
+  pSMouseCursor = spriteAdd(CURSOR_SPRITE_CHANNEL, pBmMouseCursorData);
+
+  spriteSetEnabled(pSMouseCursor, 1);
+
+  blitCopy(pBmMouseCursorSrc, 0,0,
+  pBmMouseCursorData,0,0,16,16,MINTERM_COOKIE);
+
+  /* create the text display buffers */
   
-  startTime = timerGet();
-  frame_delay = 50 / 1000;
-  testdt = fix16_div(fix16_from_int(50), fix16_from_int(1000));
+  //These a shorts 
+  throttle_x = 999;
+  throttle_y = 999;
+
+
+  //convert to strings, then feed into the display buffers
+  stringDecimalFromULong(throttle_x,displaybufferX);
+  stringDecimalFromULong(throttle_y,displaybufferY);;
+  //stringDecimalFromULong(throttle_x,ammobuffer);
+
+  //then feed into the actual bitmap
+  UIThrottleXBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferX); 
+  UIThrottleYBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferY);
+  UIVelocityXBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferX);
+  UIVelocityYBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferY);
+  UIPositionXBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferX);
+  UIPositionYBitmap = fontCreateTextBitMapFromStr(fallfontsmall, displaybufferY);
+  UIWeaponDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"machine_gun");
+  UIAmmoTypeDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"cannon_AP");
+  UIAmmoCountDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"999");
+  UITotalAmmoDisplayBitmap = fontCreateTextBitMapFromStr(fallfontsmall,"9999");
 
   throttle_x = 0;
   throttle_y = 0;
+  
+  //put the active weapon on the display stright away.
+  updateWeaponDisplay();
+  updateProjectileDisplay();
+  for(BYTE i = 0; i < 4; i++){
+    updateAmmoDisplay();
+  }
+  updateTotalAmmoDisplay();
+
+  //start the timer and the frame counter
+  startTime = timerGet();
+  
+  frame_delay = 50 / 1000;
+  testdt = fix16_div(fix16_from_int(50), fix16_from_int(1000));
+
   systemUnuse();
  
   //systemIsUsed();
   // Load the view
   tileBufferRedrawAll(s_pMainBuffer);
+  
   viewLoad(s_pView);
 }
 
 void gameGsLoop(void) {
-  //systemUnuse();
+
   // This will loop every frame
   if(keyCheck(KEY_ESCAPE)) {
     gameExit();
@@ -212,6 +366,13 @@ void gameGsLoop(void) {
   if(dt < frame_delay){
     timerWaitUs((frame_delay - dt));
   }
+
+  //get mouse cursor x/y coords.
+  mouseX = mouseGetX(MOUSE_PORT_1);
+  mouseY = mouseGetY(MOUSE_PORT_1);
+  
+  updateMousepos(mouseX,mouseY);
+
   //undraw the airship
   bobBegin(s_pMainBuffer->pScroll->pBack);
 
@@ -220,88 +381,209 @@ void gameGsLoop(void) {
   //calculate the buoycany force for this altitude
   fix16_t bforce = cal_buoyancy_force(&constants, atmosphere.denisty, airship.volume);
   fix16_t force_gravity = cal_gravity_force(&constants, airship.dryMass);
-  fix16_t y_drag = cal_y_drag_force(&atmosphere,airship);//need to confirm this 
-  fix16_t x_drag = cal_x_drag_force(&atmosphere,airship);
 
+  Vector2D lift = createVector2D(0,fix16_sub(bforce,force_gravity));
+  Vector2D drag = cal_drag_force(&atmosphere,&airship);
+  
   //calculate the engine thrust and the force from that on the X/Y axis 
-  engine.thrust = cal_engine_thrust(&engine,&atmosphere,airship.yvel);//python used yvel so doing it here for consistantcy 
-  fix16_t totalthurst = fix16_mul(engine.thrust, fix16_from_int(airship.engines));
-  fix16_t enginethrust_y = fix16_mul(totalthurst, fix16_div(fix16_from_int(throttle_y), fix16_from_int(100)));
-  fix16_t enginethrust_x = fix16_mul(totalthurst, fix16_div(fix16_from_int(throttle_x), fix16_from_int(100)));
-
+  fix16_t totalthurst = 0;
+  for (BYTE i = 0; i < airship.numEngines; i++) {
+    totalthurst = fix16_add(totalthurst, cal_engine_thrust(&airship.engine[i], &atmosphere, airship.vel.y));
+  }
+  Vector2D throttle = createVector2D(
+    fix16_div(fix16_from_int(throttle_x), fix16_from_int(100)),
+    fix16_div(fix16_from_int(throttle_y), fix16_from_int(100)));
+  
+  Vector2D thrust = vec2_scale(throttle,totalthurst);
+  
   //calculate the netforce acting on the ship and the acceleration from that
-  fix16_t net_force_y = fix16_add(fix16_sub(fix16_sub(bforce,force_gravity),y_drag),enginethrust_y);//some of these fix16 sub/add might need replaced 
-  fix16_t net_force_x = fix16_sub(enginethrust_x,x_drag);
-
+  Vector2D net_force = vec2_sub(vec2_add(lift,thrust),drag);
   //calculate the acceleration on the ship taking into account all the forces acting on it.
-  fix16_t acceleration_y = fix16_div(net_force_y, fix16_from_int(airship.dryMass));
-  fix16_t acceleration_x = fix16_div(net_force_x, fix16_from_int(airship.dryMass)); //mass will need to change to total once everything is added correctly
-  logWrite("@throttleY: %d\n", throttle_y);
-  logWrite("@throttleX: %d\n", throttle_x);
-
-  // logWrite("@Engine Thrust: %d\n", fix16_to_int(totalthurst));
-  // logWrite("Bforce: %d\n", fix16_to_int(bforce));
-  // logWrite("Net = %d\n", fix16_to_int(net_force_y));
-  // logWrite("Acceleration = %d\n",fix16_to_int(acceleration_y));
+  Vector2D acceleration = vec2_div(net_force,fix16_from_int(airship.dryMass));
+  //mass will need to change to total once everything is added correctly
+  
+  #if AIRSHIP_DEBUG
+    // logWrite("LOG Engine Thrust: %d\n", fix16_to_int(totalthurst));
+    // logWrite("LOG Bforce: %d\n", fix16_to_int(bforce));
+    // logWrite("LOG Net = %d\n", fix16_to_int(net_force_y));
+    // logWrite("LOG Acceleration = %d\n",fix16_to_int(acceleration_y));
+  #endif
+  //sticking with Eular intergration 
   
   //add that acceleration to the velocity
-  airship.yvel = fix16_add(airship.yvel, fix16_mul(acceleration_y, testdt));//yvel now 22% off due to the yvel being off and thus the drag is higher than it should be.
-  airship.xvel = fix16_add(airship.xvel, fix16_mul(acceleration_x,testdt));
-  airship.pos.y = fix16_add(airship.pos.y, airship.yvel);
-  airship.pos.x = fix16_add(airship.pos.x,airship.xvel);
+  airship.vel = vec2_add(airship.vel,vec2_scale(acceleration,testdt));
   
-  ypos = fix16_to_int(airship.pos.y); //this needed to be jsut assigned and not added which was why is was fucking off to the moon
-  xpos = fix16_to_int(airship.pos.x);
- 
-  //logWrite("AirshipPOS %d\n", ypos);
+  //Cap the max velocity in both X and Y the Airship can travel, both as a physics thing and as a safety thing.
+  airship.vel = vec2_clamp(airship.vel,airship.vel_max);
+  /*** Update the positions based on the velocity ***/
   
+  //add checks to make sure the ship doesn't go off screen, if it does then stop adding to the position.
+  airship.pos = vec2_add(airship.pos,vec2_scale(airship.vel,testdt));
+
+  //clamp the position to make sure it doesn't go off screen
+  airship.pos.y = fix16_clamp(airship.pos.y, fix16_from_int(0), g_maxPosY_m);
+  airship.pos.x = fix16_clamp(airship.pos.x, fix16_from_int(0), g_maxPosX_m);
+  
+  //convert to screen.
+  ypos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(airship.pos.y))); //Take the gPosMaxY which is the total Y length of the tilemap and sibtract from the so the airship starts at the bottom
+  xpos = fix16_to_int(m_to_px(airship.pos.x));
+
+  //update the position display on the score viewport
+  updatePositionDisplay();
+  
+  #if AIRSHIP_DEBUG
+    logWrite("LOG AirshipPOS %d\n", ypos);
+  #endif
+
   //controls to move the player
   if(keyCheck(KEY_D)){  //move player right
-    if(throttle_x >= -100 || throttle_x <= 100) throttle_x +=1;
+    throttle_x +=1;
+    updateThrottleDisplay();
   }
   if(keyCheck(KEY_A)){  //move player left
-    if(throttle_x >= -100 || throttle_x <= 100) throttle_x -=1;
+    throttle_x -=1;
+    updateThrottleDisplay();
   }
   if(keyCheck(KEY_S)){ //move player down
-    if(throttle_x >= -100 || throttle_x <= 100) throttle_y +=1;
+    throttle_y +=1;
+    updateThrottleDisplay();
   }
   if(keyCheck(KEY_W)){ //move player up
-    if(throttle_x >= -100 || throttle_x <= 100) throttle_y -=1;
+    throttle_y -=1;
+    updateThrottleDisplay();
   }
+  if(keyCheck(KEY_SPACE)){
+    //convert the mouse pos to screen space and then fire the weapon at that position.
+    short aimX = mouseX + (short)pCamera->uPos.uwX;
+    short aimY = mouseY + (short)pCamera->uPos.uwY;
+    
+    //fire weapon
+    fire_weapon(&airship,projectiles,&projectile_count,current_time,aimX,aimY);
+    updateAmmoDisplay();
+    //since projectile count is increased after weapon firing we need to select the previous array member.
+    //since the increase always happens after a round is fired, no chance for a underflow
+
+    //hmmmm this will still give a recoil if the space button is held down and the projectile is flying accross the screen.
+    if(projectiles[projectile_count - 1].active > 0){
+      Vector2D j = cal_recoil(&projectiles[projectile_count - 1]);
+
+      airship.vel = vec2_add(airship.vel,vec2_scale(j,airship.dryMass));
+    }
+ 
+  }
+
+  if(keyCheck(KEY_R)){
+    reload_weapon(&airship.weapons[airship.active_weapon],current_time);
+    for(BYTE i = 0; i < 4; i++){ updateAmmoDisplay();}
+    updateTotalAmmoDisplay();
+  }
+  //switch the ammo types demo
+  //there is no checking done on types of proj/weapon this is known and will be fixed when the weapon systems have
+  //a second pass.
+  // if(keyCheck(KEY_Q)){
+  //   weapon_inst *w = &airship.weapons[airship.active_weapon];
+  //   if(w->projectile == &cannonProj_HE){
+  //     w->projectile = &cannonProj_AP;
+  //   }
+  //   else{
+  //     w->projectile = &cannonProj_HE;
+  //   }
+  //   updateProjectileDisplay();
+  //   for(BYTE i = 0; i < 4; i++){ updateAmmoDisplay();}
+  //   updateTotalAmmoDisplay();
+  // }
+
+  //Swap the active weapon
+  if(keyCheck(KEY_1)){
+    airship.active_weapon = 0;
+    updateWeaponDisplay();
+    updateProjectileDisplay();
+    for(BYTE i = 0; i < 4; i++){ updateAmmoDisplay();}
+    updateTotalAmmoDisplay();
+  }
+  if(keyCheck(KEY_2)){
+    airship.active_weapon = 1;
+    updateWeaponDisplay();
+    updateProjectileDisplay();
+    for(BYTE i = 0; i < 4; i++){ updateAmmoDisplay();}
+    updateTotalAmmoDisplay();
+  }
+
+  throttle_x = CLAMP(throttle_x, -99, 99);
+  throttle_y = CLAMP(throttle_y, -99, 99);
+  
   //update the bob positions with the ships xpos and ypos
   shipBob.sPos.uwX = xpos;
   shipBob.sPos.uwY = ypos;
-  int threshold = 20;
-  if(xpos < threshold || xpos > PLAYFIELD_WIDTH - threshold){
-    //cameraCenterAt(pCamera, xpos, ypos);
-    cameraMoveBy(pCamera, 1, 0);
+
+  //update the projectiles logically.
+  update_projectiles(projectiles,projectile_count,current_time,testdt);
+
+  //update the projectiles graphically
+  for(short i = 0; i < projectile_count; i++){
+    if (projectiles[i].active == 0) continue; //skip inactive projectiles
+    
+    //convert from world space to screen space like with the airship.
+    pYpos = fix16_to_int(fix16_sub(g_maxPosY,m_to_px(projectiles[i].pos.y)));
+    pXpos = fix16_to_int(m_to_px(projectiles[i].pos.x));
+
+     /* skip anything outside the visible window, so it never reaches the bob system */
+    if (pXpos + PROJ_W <= (WORD)pCamera->uPos.uwX ||
+        pXpos >= (WORD)pCamera->uPos.uwX + (WORD)s_pVpMain->uwWidth ||
+        pYpos + PROJ_H <= (WORD)pCamera->uPos.uwY ||
+        pYpos >= (WORD)pCamera->uPos.uwY + (WORD)s_pVpMain->uwHeight) {
+        //logWrite("LOG Projectile %d offscreen, skipping bob update\n", i);
+        continue;
+    }
+
+    //get the angle of the projectile and convert it to a frame index for the bob system, then set the bob frame and position.
+    UBYTE dir = angle_to_frame(projectiles[i].angle);
+    //using the bob index to get the offset to the start of the right projectiles artwork.
+    UBYTE f = projectiles[i].def->bob_index * NUM_DIRS + dir;
+    bobSetFrame(&s_sBobProjectiles[i], s_pProjFrameAddr[f], s_pProjMaskAddr[f]);
+
+    s_sBobProjectiles[i].sPos.uwX = pXpos;
+    s_sBobProjectiles[i].sPos.uwY = pYpos;
+    bobPush(&s_sBobProjectiles[i]);
   }
-  else if(ypos < threshold || ypos > PLAYFIELD_HEIGHT - threshold){
-    cameraMoveBy(pCamera, 0, 1);//what if it'se neg direction? 
+
+  /*
+    if we have reached the end of projectile array and the first projectile is inactive, loop back to 0. 
+    If MAX_PROJECTILES is large enough, any projectiles still active at the end of the array will be finished processing
+    before projectile_count could possbily come back.
+  */
+  if(projectile_count == MAX_PROJECTILES && projectiles[0].active == 0) projectile_count = 0;
+  
+  //check if the active weapon is reloading, if it is then call the reload function to update the reload timer and check if it's finished.
+  if(airship.weapons[airship.active_weapon].reloading == 1){
+    reload_weapon(&airship.weapons[airship.active_weapon],current_time);
   }
-  //cameraCenterAt(pCamera, xpos-15,ypos-15);
-  //cameraSetCoord(pCamera,xpos-10,ypos-10);
-  // s_pMainBuffer->pCamera->uPos.uwY = shipBob.sPos.uwY;
+  
+  //camera 
+  cameraFollowTarget(pCamera, s_pVpMain, xpos, ypos);
   bobPush(&shipBob);
   bobEnd();
-  
-  //recal the atmosphere, force calculations
+
+  //re-cal the atmosphere, force calculations
+  //you could maybe only do this once every X frames to reduce computational cost per frame
   update_temp(&atmosphere,&constants, airship.pos);
   update_pressure(&atmosphere,&constants, airship.pos);
   update_density(&atmosphere, &constants);
+  updateVelocityDisplay();
 
-  // logWrite("Temp: %d\n", fix16_to_int(atmosphere.temperature));
-  // logWrite("Pressure: %d\n", fix16_to_int(atmosphere.pressure ));
-  // logWrite("Density: %d\n", fix16_to_int(atmosphere.denisty));
-  
+  #if ATMOSPHERE_DEBUG
+  logWrite("LOG Temp: %d\n", fix16_to_int(atmosphere.temperature));
+  logWrite("LOG Pressure: %d\n", fix16_to_int(atmosphere.pressure ));
+  logWrite("LOG Density: %d\n", fix16_to_int(atmosphere.denisty));
+  #endif
+
   last_frame = current_time;
   //finished with all bobs
   bobPushingDone();
-  
-  viewProcessManagers(s_pView);//might be wrong
+ 
+  viewProcessManagers(s_pView);
   copProcessBlocks();
   systemIdleBegin();
-  //vPortWaitUntilEnd(s_pVpMain);
   vPortWaitForEnd(s_pVpMain);
   systemIdleEnd();
   }
@@ -309,25 +591,203 @@ void gameGsLoop(void) {
 void gameGsDestroy(void) {
   logBlockBegin("gameGsDestroy");
   systemUse();
+  //need to add the bob destroy here.
+  reset_projectiles(projectiles);
+  bobManagerDestroy();
   bitmapDestroy(s_pBmShipTest);
-
+  bitmapDestroy(s_pTiles);
   bitmapDestroy(s_pBmShipTest_Mask);
-
-  // This will also destroy all associated viewports and viewport managers
+  systemSetDmaBit(DMAB_SPRITE, 0);
+  spriteManagerDestroy();
   viewDestroy(s_pView);
   logBlockEnd("gameGsDestroy");
 }
 
 void lightHighScoreCheck(void) {//session based HS keeping until file system stuff cna be sorted.
-  if(g_highScore < gSCORE) g_highScore = gSCORE;
+  
 }
 
 void drawBackgroundTiles(int tile_data[HEIGHT][WIDTH]){
     for (int y = 0; y < HEIGHT; y++) {
         for (int x = 0; x < WIDTH; x++) {
-            //memCheckIntegrity();
-            //logWrite("s_pMainBuffer->pTileData[%d][%d] = %d;\n", x, y, tile_data[y][x]); 
             s_pMainBuffer->pTileData[x][y] = tile_data[y][x];
         }
     }
+}
+
+void updateMousepos(short mouseX, short mouseY){
+  pSMouseCursor->wX = mouseX;
+  pSMouseCursor->wY = mouseY;
+    
+  spriteRequestMetadataUpdate(pSMouseCursor);
+  spriteProcess(pSMouseCursor);
+  spriteProcessChannel(CURSOR_SPRITE_CHANNEL);
+}
+
+/**
+ * Moves the camera to keep (wTargetX, wTargetY) within a margin of the
+ * viewport edges. Correction is proportional to how far past the margin
+ * the target is, so fast movement gets caught up rather than lagging.
+ */
+
+void cameraFollowTarget(tCameraManager *pCamera,tVPort *pVPort, WORD targetX, WORD targetY) {
+  WORD wScreenX = targetX - pCamera->uPos.uwX; // ship pos relative to visible window
+  WORD wScreenY = targetY - pCamera->uPos.uwY;
+
+  WORD wDx = 0, wDy = 0;
+  if(wScreenX < CAMERA_MARGIN_X) {
+    wDx = wScreenX - CAMERA_MARGIN_X;   // negative: ship near left edge
+  } else if(wScreenX > pVPort->uwWidth - CAMERA_MARGIN_X) {
+    wDx = wScreenX - (pVPort->uwWidth - CAMERA_MARGIN_X);  // positive: ship near right edge
+  }
+
+  if(wScreenY < CAMERA_MARGIN_Y) {
+    wDy = wScreenY - CAMERA_MARGIN_Y;   // negative: ship near top edge
+  } else if(wScreenY > pVPort->uwHeight - CAMERA_MARGIN_Y) {
+    wDy = wScreenY - (pVPort->uwHeight - CAMERA_MARGIN_Y);  // positive: ship near bottom edge
+  }
+
+  if(wDx || wDy) {
+    cameraMoveBy(pCamera, wDx, wDy);
+  }
+}
+
+//Takes a signed value and formats it into a string with a leading '-' if negative, or no sign if positive. The result is stored in the provided buffer.
+void formatSignedValue(WORD value, char *buffer) {
+  if(value < 0) {
+    buffer[0] = '-';
+    stringDecimalFromULong((ULONG)(-value), &buffer[1]);
+  } else {
+    stringDecimalFromULong((ULONG)value, buffer);
+  }
+}
+
+//function to update the throttle display on the score viewport, called whenever the throttle values change.
+void updateThrottleDisplay() {
+  
+  formatSignedValue(throttle_x, displaybufferX);
+  formatSignedValue(throttle_y, displaybufferY);
+  blitRect(s_pScoreBuffer->pBack, 15,10, UIThrottleXBitmap->uwActualWidth, UIThrottleXBitmap->uwActualHeight,0);
+  blitRect(s_pScoreBuffer->pBack, 15,20, UIThrottleYBitmap->uwActualWidth, UIThrottleYBitmap->uwActualHeight,0);
+  fontFillTextBitMap(fallfontsmall, UIThrottleXBitmap, displaybufferX);
+  fontFillTextBitMap(fallfontsmall, UIThrottleYBitmap, displaybufferY);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleXBitmap, 15,10, 30, FONT_COOKIE);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIThrottleYBitmap, 15,20, 30, FONT_COOKIE);
+}
+
+void updateWeaponDisplay(){
+  char newWeapon[15];
+  
+  strcpy(newWeapon,weapon_names[airship.weapons[airship.active_weapon].def->type]);
+
+  blitRect(s_pScoreBuffer->pBack,160,10, UIWeaponDisplayBitmap->uwActualWidth,UIWeaponDisplayBitmap->uwActualHeight,0);//blanker to wipe previous entry
+  fontFillTextBitMap(fallfontsmall,UIWeaponDisplayBitmap,newWeapon);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack,UIWeaponDisplayBitmap,160,10,30,FONT_LAZY);
+}
+
+void updateProjectileDisplay(){
+  char newProj[15];
+
+  strcpy(newProj,projectile_names[airship.weapons[airship.active_weapon].projectile->name]);
+  blitRect(s_pScoreBuffer->pBack,160,20,UIAmmoTypeDisplayBitmap->uwActualWidth,UIAmmoTypeDisplayBitmap->uwActualHeight,0);
+  fontFillTextBitMap(fallfontsmall,UIAmmoTypeDisplayBitmap,newProj);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack,UIAmmoTypeDisplayBitmap,160,20,30, FONT_LAZY);
+}
+
+void updateAmmoDisplay(){
+  static UBYTE frameCounter = 0;
+  if(++frameCounter < 8) return;   // ~12-13Hz at 50fps - plenty readable
+  frameCounter = 0;
+
+  char newMag[15];
+
+  formatSignedValue(airship.weapons[airship.active_weapon].current_mag_count,newMag);
+  
+  blitRect(s_pScoreBuffer->pBack, 230,10,UIAmmoCountDisplayBitmap->uwActualWidth,UIAmmoCountDisplayBitmap->uwActualHeight,0);
+  fontFillTextBitMap(fallfontsmall,UIAmmoCountDisplayBitmap,newMag);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UIAmmoCountDisplayBitmap, 230,10,30, FONT_LAZY);
+}
+
+void updateTotalAmmoDisplay(){
+  char newTotal[15];
+
+  formatSignedValue(airship.weapons[airship.active_weapon].total_ammo,newTotal);
+  blitRect(s_pScoreBuffer->pBack, 230,20,UITotalAmmoDisplayBitmap->uwActualWidth,UITotalAmmoDisplayBitmap->uwActualHeight,0);
+  fontFillTextBitMap(fallfontsmall,UITotalAmmoDisplayBitmap,newTotal);
+  fontDrawTextBitMap(s_pScoreBuffer->pBack, UITotalAmmoDisplayBitmap, 230,20,30, FONT_LAZY);
+}
+
+/*
+  takes the velocity values from the airship struct and converts them to strings, then updates the display if they have changed since the last frame. 
+*/
+void updateVelocityDisplay() {
+  
+  static UBYTE frameCounter = 0;
+  if(++frameCounter < 4) return;   // ~12-13Hz at 50fps - plenty readable
+  frameCounter = 0;
+
+  char newX[12]; //local character buffers
+  char newY[12];
+  //convert the signed velocity values to strings with proper formatting
+  fix16_to_str(airship.vel.x, newX, 2);
+  fix16_to_str(airship.vel.y, newY, 2);
+
+  //compare the new values with the previous ones and update the display if they have changed
+  if(strcmp(newX, displaybufferX) != 0) {
+    strcpy(displaybufferX, newX);
+    blitRect(s_pScoreBuffer->pBack, 50,10, UIVelocityXBitmap->uwActualWidth, UIVelocityXBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
+    fontFillTextBitMap(fallfontsmall, UIVelocityXBitmap, displaybufferX);
+    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityXBitmap, 50,10, 30, FONT_LAZY);
+  }
+
+  if(strcmp(newY, displaybufferY) != 0) {
+    strcpy(displaybufferY, newY);
+    blitRect(s_pScoreBuffer->pBack, 50,20, UIVelocityYBitmap->uwActualWidth, UIVelocityYBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
+    fontFillTextBitMap(fallfontsmall, UIVelocityYBitmap, displaybufferY);
+    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 50,20, 30, FONT_LAZY);
+  }
+
+}
+
+void updatePositionDisplay() {
+  static UBYTE frameCounter = 0;
+  if(++frameCounter < 4) return;   // ~12-13Hz at 50fps - plenty readable
+  frameCounter = 0;
+
+  char newX[12]; //local character buffers
+  char newY[12];
+  
+  //doesn't need to be decimal since the position is in pixels
+  formatSignedValue(fix16_to_int(airship.pos.x), newX);
+  formatSignedValue(fix16_to_int(airship.pos.y), newY);
+
+  //compare the new values with the previous ones and update the display if they have changed
+  if(strcmp(newX, displaybufferX) != 0) {
+    strcpy(displaybufferX, newX);
+    blitRect(s_pScoreBuffer->pBack, 100,10, UIVelocityXBitmap->uwActualWidth, UIVelocityXBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
+    fontFillTextBitMap(fallfontsmall, UIVelocityXBitmap, displaybufferX);
+    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityXBitmap, 100,10, 30, FONT_LAZY);
+  }
+
+  if(strcmp(newY, displaybufferY) != 0) {
+    strcpy(displaybufferY, newY);
+    blitRect(s_pScoreBuffer->pBack, 100,20, UIVelocityYBitmap->uwActualWidth, UIVelocityYBitmap->uwActualHeight,0); //set to diff colour so i can see where the box is
+    fontFillTextBitMap(fallfontsmall, UIVelocityYBitmap, displaybufferY);
+    fontDrawTextBitMap(s_pScoreBuffer->pBack, UIVelocityYBitmap, 100,20, 30, FONT_LAZY);
+  }
+}
+
+//Clamp the position and velocity of an axis to ensure the object stays within bounds. If the position is out of bounds and the velocity is moving further out, the velocity is set to zero. 
+void clampAxis(fix16_t *pPos, fix16_t *pVel, fix16_t max) {
+  if(*pPos < 0 && *pVel < 0) *pVel = 0;
+  else if(*pPos > max && *pVel > 0) *pVel = 0;
+  *pPos = CLAMP(*pPos, 0, max);
+}
+
+fix16_t m_to_px(fix16_t m)  {
+  return fix16_mul(m, fix16_from_int(PX_PER_M)); 
+}
+
+fix16_t px_to_m(fix16_t px) { 
+  return fix16_mul(px, F16(1.0 / PX_PER_M)); 
 }
